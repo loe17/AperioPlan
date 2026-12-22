@@ -7,7 +7,7 @@
 
 <p align="center">
   <b>Projektverwaltung, CAD-Zentrale und Firmen-Plattform für den Maschinen- und Anlagenbau</b><br>
-  Version 0.5.0 · selbst betrieben · im Browser · verschlüsselt · Deutsch (Englisch in Vorbereitung) · MIT-Lizenz
+  Version 0.5.1 · selbst betrieben · im Browser · verschlüsselt · Deutsch (Englisch in Vorbereitung) · MIT-Lizenz
 </p>
 
 <p align="center">

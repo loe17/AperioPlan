@@ -39,7 +39,7 @@ namespace AperioPlan.Core
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
 #endif
             _http = new HttpClient { Timeout = timeout ?? TimeSpan.FromMinutes(30) };
-            var ver = string.IsNullOrEmpty(BridgeVersion) ? "0.5.0" : BridgeVersion;
+            var ver = string.IsNullOrEmpty(BridgeVersion) ? "0.5.1" : BridgeVersion;
             _http.DefaultRequestHeaders.UserAgent.ParseAdd("AperioPlan-CadBridge/" + ver);
         }
 

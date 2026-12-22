@@ -12,6 +12,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.5.1',
+    date: '2026-12-22',
+    title: 'Aktualisierung von 0.4.x ohne TURN_SECRET / LIVEKIT_API_SECRET in .env',
+    changes: [
+      { type: 'behoben', text: 'Aktualisierung bestehender 0.4.x-Installationen schlug fehl, wenn TURN_SECRET oder LIVEKIT_API_SECRET nicht in .env gesetzt waren – optionale Profile (video / sfu) blockieren docker compose nicht mehr beim Parsen' },
+    ],
+  },
+  {
     version: '0.5.0',
     date: '2026-12-22',
     title: 'Sicherheits- und Plattform-Härtung, OIDC-SSO, Offline-Modus, Aufgaben-Checklisten und MIT-Lizenz',
