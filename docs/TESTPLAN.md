@@ -1,4 +1,4 @@
-# Überprüfungs- und Testplan (Kapitel 14)
+# Überprüfungs- und Testplan
 
 Der Testplan ist zweigeteilt:
 

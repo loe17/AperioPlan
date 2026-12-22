@@ -29,8 +29,8 @@ export const LOCKED_MESSAGE = 'Das Projekt ist abgeschlossen bzw. archiviert und
 
 /** Prüft Lese-/Schreibrecht auf ein Projekt. */
 export async function projectAccess(sql: Sql, u: AuthUser, projectId: string, need: 'read' | 'edit' | 'manage' | 'write' = 'read', opts: { allowLocked?: boolean } = {}): Promise<ProjectAccess> {
-  const [p] = await sql<(ProjectAccess & { member_role: string | null; is_team_lead: boolean; is_team_member: boolean })[]>`
-    select p.id, p.number, p.name, p.folder_path, p.modules, p.status,
+  const [p] = await sql<(ProjectAccess & { member_role: string | null; is_team_lead: boolean; is_team_member: boolean; allow_company_edit: boolean })[]>`
+    select p.id, p.number, p.name, p.folder_path, p.modules, p.status, p.allow_company_edit,
       (select role from project_members where project_id = p.id and user_id = ${u.id}) as member_role,
       exists (select 1 from team_members where team_id = p.team_id and user_id = ${u.id} and is_lead) as is_team_lead,
       exists (select 1 from team_members where team_id = p.team_id and user_id = ${u.id}) as is_team_member
@@ -39,7 +39,7 @@ export async function projectAccess(sql: Sql, u: AuthUser, projectId: string, ne
   const admin = u.role === 'admin';
   const guest = u.role === 'guest';
   p.canManage = admin || p.member_role === 'owner' || p.is_team_lead || (u.role === 'teamlead' && p.is_team_member);
-  p.canEdit = !guest && (p.canManage || p.member_role === 'member' || p.member_role === null) && p.member_role !== 'viewer';
+  p.canEdit = !guest && (p.canManage || p.member_role === 'member' || (p.member_role === null && p.allow_company_edit !== false)) && p.member_role !== 'viewer';
   p.locked = p.status === 'done' || p.status === 'archived';
   // 'write' = jede Änderung, auch ohne Bearbeitungsrecht (z. B. Zeit buchen, kommentieren)
   if (need !== 'read' && p.locked && !opts.allowLocked) throw forbidden(LOCKED_MESSAGE);

@@ -8,7 +8,7 @@ import en from './en';
 
 export const LANGUAGES: Record<string, { label: string; dict: Record<string, string> }> = {
   de: { label: 'Deutsch', dict: {} },
-  en: { label: 'English', dict: en },
+  en: { label: 'English (in Vorbereitung)', dict: en },
 };
 
 export type TFn = (text: string, vars?: Record<string, string | number>) => string;

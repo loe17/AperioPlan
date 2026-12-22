@@ -10,21 +10,28 @@ import { fmtDate, fmtEuro2, isoDate } from '../lib/format';
 import { Confirm, Empty, Field, Modal, Pill, SlideOver, Tabs, useAction, useToast } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { UserPicker } from '../components/UserPicker';
-import { useAdminSettings } from './Settings';
+import { useAdminSettings } from '../lib/hooks';
 
 type Tab = 'runs' | 'employees' | 'calc' | 'settings';
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const TAX_CLASSES = ['I', 'II', 'III', 'IV', 'V', 'VI'];
 
 export default function PayrollPage() {
-  useCrumbs([{ label: 'Lohnabrechnung' }]);
+  useCrumbs([{ label: 'Lohnvorbereitung' }]);
   const { me } = useSession();
   const [tab, setTab] = useTabState<Tab>('payroll', 'runs');
-  if (!me?.payrollManager) return <div className="page"><Empty icon="lock" title="Kein Zugriff">Die Lohnabrechnung sehen nur Lohnbuchhalter und Administratoren. Eigene Lohnzettel stehen unter „Meine Lohnzettel“.</Empty></div>;
+  if (!me?.payrollManager) return <div className="page"><Empty icon="lock" title="Kein Zugriff">Die Lohnvorbereitung sehen nur Berechtigte und Administratoren. Eigene Lohnzettel stehen unter „Meine Lohnzettel“.</Empty></div>;
   return (
     <div className="page wide">
-      <div className="page-head"><div><h1>Lohnabrechnung</h1><div className="sub">Lohn und Gehalt abrechnen, Lohnzettel bereitstellen, Daten an Steuerberater und Bank geben</div></div></div>
-      <Tabs value={tab} onChange={setTab} tabs={[{ id: 'runs', label: 'Abrechnung' }, { id: 'employees', label: 'Mitarbeiter' }, { id: 'calc', label: 'Brutto-Netto-Rechner' },
+      <div className="page-head"><div><h1>Lohnvorbereitung (Steuerberater / DATEV)</h1><div className="sub">Brutto-/Netto-Vorbereitung, Lohnzettel-Entwürfe und Datenübergabe an Steuerberater (DATEV) und Bank (SEPA)</div></div></div>
+      <div className="info-banner" role="note">
+        <Icon name="info" size={18} />
+        <div>
+          <b>Hinweis zum Funktionsumfang:</b> Dieses Modul dient der internen Lohnvorbereitung (Lohnsteuer nach PAP 2026, Sozialversicherung, Zuschläge aus der Zeiterfassung, DATEV-/SEPA-Übergabe).
+          Gesetzlich vorgeschriebene elektronische Meldeverfahren (ELSTER/LStA, ELStAM, DEÜV, GKV-Beitragsnachweise, AAG) sind <b>nicht</b> enthalten – bitte weiterhin über den Steuerberater oder eine GKV-zertifizierte Lohnsoftware übermitteln.
+        </div>
+      </div>
+      <Tabs value={tab} onChange={setTab} tabs={[{ id: 'runs', label: 'Vorbereitung' }, { id: 'employees', label: 'Mitarbeiter' }, { id: 'calc', label: 'Brutto-Netto-Rechner' },
         ...(me.role === 'admin' ? [{ id: 'settings' as Tab, label: 'Einstellungen' }] : [])]} />
       {tab === 'runs' && <Runs />}
       {tab === 'employees' && <Employees />}

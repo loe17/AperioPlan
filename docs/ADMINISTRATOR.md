@@ -86,7 +86,7 @@ Jedes Werkzeug ist eine **App**. Eine neue Installation startet bewusst schlank 
 | Produktion & Service | Instandhaltung, Qualität, Fertigung, Service-Einsätze |
 | Technik | CAD-Bridge, PCB-Bridge, Änderungsmanagement |
 | Lager & Material | Einkauf, Lager, Inventar, Ressourcen, Fuhrpark |
-| Personal | Zeiterfassung, Urlaub, Lohnabrechnung, Spesen und Reisekosten, Einsatzplanung, Personal, Unterweisungen und Schulungen |
+| Personal | Zeiterfassung, Urlaub, Lohnvorbereitung (Steuerberater / DATEV), Spesen und Reisekosten, Einsatzplanung, Personal, Unterweisungen und Schulungen |
 | Finanzen | Finanzbuchhaltung, Nachhaltigkeit |
 | Wissen & Organisation | Notizen, Wissensdatenbank, KVP-Ideenbox, Freigaben, Auswertungen, Eigene Felder, KI-Assistent |
 
@@ -337,7 +337,7 @@ Die meisten Apps funktionieren sofort. Wer zusätzlich zum Administrator verwalt
 |---|---|---|
 | **Rechnungen (CRM)** | Einstellungen → Allgemein → Briefkopf: Firmenname, Anschrift, USt-IdNr. oder Steuernummer, Bankverbindung | Rechnungen entstehen als E-Rechnung (ZUGFeRD, für Behörden XRechnung). Festgeschriebene Rechnungen sind unveränderbar; Korrektur nur per Gutschrift/Storno. |
 | **Finanzbuchhaltung** | Freigabegrenze und Freigeber für Eingangsrechnungen, Kontenrahmen (SKR 03 oder SKR 04) und DATEV-Berater-/Mandantennummer, Soll- oder Ist-Versteuerung | Kontoauszüge als CAMT (XML) oder CSV der gängigen Banken einlesen; Übergabe an den Steuerberater im DATEV-Format. Die Umsatzsteuer-Voranmeldung selbst wird weiter über ELSTER bzw. den Steuerberater abgegeben. |
-| **Lohnabrechnung** | Lohnbuchhalter eintragen, Personalstammdaten (Steuerklasse, Krankenkasse, Beitragsgruppen) je Mitarbeiter | Lohnsteuer nach dem amtlichen Programmablaufplan 2026, Sozialversicherung mit Midi- und Minijob. Ergebnis: Lohnzettel, Lohnjournal, DATEV-Buchungen, SEPA-Datei. **Lohnsteueranmeldung und SV-Meldungen werden nicht übermittelt** – dafür bleibt ein zertifiziertes Programm oder der Steuerberater zuständig. Die Werte bitte in den ersten Monaten mit einer bestehenden Abrechnung vergleichen. |
+| **Lohnvorbereitung (Steuerberater / DATEV)** | Berechtigte eintragen, Personalstammdaten (Steuerklasse, Krankenkasse, Beitragsgruppen) je Mitarbeiter | Lohnsteuer-Vorbemessung nach dem amtlichen Programmablaufplan 2026, Sozialversicherung mit Midi- und Minijob. Ergebnis: Lohnzettel-Entwürfe, Lohnjournal, DATEV-Buchungen, SEPA-Datei. **Gesetzlich vorgeschriebene elektronische Meldungen (ELSTER/LStA, ELStAM, DEÜV, GKV-Beitragsnachweise, AAG) sind nicht enthalten** – dafür bleibt ein GKV-zertifiziertes Programm oder der Steuerberater zuständig. Die Werte bitte in den ersten Monaten mit einer bestehenden Abrechnung vergleichen. |
 | **Instandhaltung, Qualität, Fertigung, Änderungen** | Verantwortliche je App; Nummernkreise | Störungen lassen sich per QR-Code am Gerät (Inventar) melden. |
 | **Service-Einsätze** | Stundensatz, Kilometerpauschale, E-Mail-Text | Bericht mit Unterschrift des Kunden als PDF, danach Rechnungsentwurf mit einem Klick. |
 | **Kundenanfragen** | Reaktionszeiten je Priorität, Kategorien, Absender-Adresse | Öffentliches Formular unter `/support`; Kunden verfolgen ihr Ticket über einen persönlichen Link. |
@@ -357,6 +357,14 @@ Die meisten Apps funktionieren sofort. Wer zusätzlich zum Administrator verwalt
 | **Nachhaltigkeit** | Verantwortliche, Basisjahr und Minderungsziel | Emissionsfaktoren vorbelegt (Umweltbundesamt: Strommix 2024 353 g/kWh, Verkehrsmittel; BAFA/KfW-Merkblatt CO₂-Faktoren: Erdgas, Heizöl, Diesel, Benzin, Fernwärme). Bei Ökostrom den Faktor des Versorgers eintragen. Tankbelege aus dem Fuhrpark und Dienstfahrten aus den Spesen werden nachts übernommen. |
 
 Öffentliche Seiten ohne Anmeldung – `/support`, `/book/…`, `/event/…`, `/jobs/…`, `/sign/…` – sind gegen massenhafte Anfragen begrenzt und funktionieren nur, solange die zugehörige App installiert ist. Damit Links in E-Mails stimmen, muss in der `.env` die Adresse `PUBLIC_URL` gesetzt sein (das Installationsskript erledigt das).
+
+## 13b. Sicherheit, SSO, Offline-Modus und Umgebungsvariablen
+
+* **Schlüssel in `.env`:** `APP_MASTER_KEY` verschlüsselt gespeicherte Zugangsdaten (Postfächer, Kalender, TOTP) außerhalb der Datenbank; `BACKUP_KEY` verschlüsselt die Nacht-Sicherungen; `TURN_SECRET` erzeugt zeitlich begrenzte Coturn-Anmeldedaten für Videoanrufe; `INIT_ADMIN_PASSWORD` legt bei Neuinstallationen das zufällige Erstpasswort fest.
+* **Single Sign-On (OIDC):** Unter **Einstellungen → Firmen-Login (LDAP / SSO)** lässt sich neben Active Directory / LDAP auch OpenID Connect (Keycloak, Authentik, Microsoft Entra ID, Authelia) mit PKCE einrichten.
+* **Strikter Offline-Modus (Air-Gap):** Über `OFFLINE_MODE=true` in `.env` oder unter **Einstellungen → Allgemein** schaltet AperioPlan alle automatischen ausgehenden Verbindungen (Open-Meteo Wetter, GitHub-Updateprüfung, öffentliches Google-STUN) ab.
+* **Video-Skalierung (SFU):** Für Videokonferenzen mit mehr als 6 Personen steht optional ein LiveKit-Profil (`docker compose --profile sfu up -d`) bereit; `TURN_URLS` + `TURN_SECRET` aktivieren den gehärteten Coturn-Dienst (`--profile video`).
+* **Lizenz:** AperioPlan steht unter der MIT-Lizenz (`LICENSE`).
 
 ## 14. Änderungsprotokoll
 
@@ -379,7 +387,7 @@ Die meisten Apps funktionieren sofort. Wer zusätzlich zum Administrator verwalt
 
 ## 16. AperioPlan vollständig entfernen
 
-AperioPlan lässt sich mit einem Befehl vollständig und **ohne Rückfragen** entfernen:
+AperioPlan lässt sich mit einem Befehl vollständig entfernen (mit Sicherheitsabfrage `ENTFERNEN`; mit `--sofort` ohne Rückfrage):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/loe17/AperioPlan/main/uninstall.sh | bash
@@ -390,8 +398,8 @@ curl -fsSL https://raw.githubusercontent.com/loe17/AperioPlan/main/uninstall.sh 
 Das Skript
 
 1. **findet die Installation selbst** – auch wenn sie in einem anderen Ordner liegt,
-2. **legt automatisch eine Abschlusssicherung an** – Datenbank, Projektdateien, Sicherungen und Einstellungen im Ordner `aperioplan-abschluss-<Datum>` im Benutzerordner,
-3. wartet 10 Sekunden (Abbrechen mit Strg + C),
+2. **fragt zur Sicherheit nach** (`ENTFERNEN` eintippen; entfällt mit `--sofort`),
+3. **legt automatisch eine Abschlusssicherung an** – Datenbank, Projektdateien, Sicherungen und Einstellungen im geschützten Ordner (`chmod 700`) `aperioplan-abschluss-<Datum>` im Benutzerordner (bricht ab, falls die Sicherung fehlschlägt),
 4. **entfernt** alle AperioPlan-Dienste, die Datenbank, die Zertifikate, die Programmabbilder, den Dienst für `aperioplan.local` und den Programmordner.
 
 Daten auf Netzlaufwerken und Docker selbst bleiben erhalten. Wer auch das entfernen möchte, hängt Schalter an:
@@ -401,7 +409,7 @@ Daten auf Netzlaufwerken und Docker selbst bleiben erhalten. Wer auch das entfer
 | `--ohne-sicherung` | keine Abschlusssicherung |
 | `--mit-daten` | auch Projektdateien und Sicherungen auf Netzlaufwerken löschen |
 | `--mit-docker` | Docker selbst ebenfalls deinstallieren |
-| `--sofort` | ohne die 10 Sekunden Bedenkzeit |
+| `--sofort` | ohne interaktive Bestätigung |
 
 Beispiel: `curl -fsSL https://raw.githubusercontent.com/loe17/AperioPlan/main/uninstall.sh | bash -s -- --mit-docker --sofort`
 

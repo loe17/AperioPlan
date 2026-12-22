@@ -19,6 +19,25 @@ export interface LdapSettings {
   tlsRejectUnauthorized: boolean;
 }
 
+export interface OidcSettings {
+  enabled: boolean;
+  label: string;
+  issuerUrl: string;
+  clientId: string;
+  clientSecret: string;
+  scopes: string;
+  adminGroup: string;
+  teamleadGroup: string;
+  autoCreate: boolean;
+}
+
+export interface SystemSettings {
+  /** Kein ausgehender Internetzugriff (deaktiviert Wetter, GitHub-Updates, öffentliches Google-STUN) */
+  offlineMode: boolean;
+  /** Optionale eigene STUN-Server für WebRTC (leer = Google-STUN nur außerhalb des Offline-Modus) */
+  stunUrls: string[];
+}
+
 export interface MailSettings {
   enabled: boolean;
   imapHost: string; imapPort: number; imapSecure: boolean;
@@ -135,6 +154,8 @@ export interface SettingsMap {
   board: { categories: string[]; marketCategories: string[]; employeesMayPost: boolean };
   cadMask: { fields: MaskField[]; catalogs: Catalog[]; askCreateDrawing: boolean; drawingTemplate: string; subassemblies: { code: string; label: string }[] };
   ldap: LdapSettings;
+  oidc: OidcSettings;
+  system: SystemSettings;
   mail: MailSettings;
   /** Firmen-Signatur für alle (Platzhalter wie {Name}, {Position}); Pflicht oder nur Voreinstellung */
   mailSignature: { enabled: boolean; mode: 'default' | 'mandatory'; html: string };
@@ -157,11 +178,15 @@ export interface InvoicingSettings {
   defaultFormat: 'zugferd' | 'xrechnung' | 'pdf'; smallBusiness: boolean;
   mailSubject: string; mailText: string;
   accountingEmail: string;
+  /** Optional: wer Rechnungen festschreiben, stornieren und exportieren darf (leer = alle mit CRM-Recht) */
+  managerIds?: string[];
   datev: { consultantNo: string; clientNo: string; chart: 'SKR03' | 'SKR04'; accountLength: number; firstDebtor: number; revenue19: string; revenue7: string; revenueEu: string; revenueExport: string; revenueReverse: string; revenueSmall: string };
 }
 
 export interface FinanceSettings {
   approvalLimit: number; approverIds: string[]; taxBasis: 'soll' | 'ist'; firstCreditor: number;
+  /** Optional: wer DATEV-Exporte / sensible Buchhaltungsaktionen ausführen darf (leer = alle mit Finanzbuchhaltung) */
+  managerIds?: string[];
   dunning: { days: number; fee: number; title: string; text: string }[];
   expenseAccounts: { account: string; label: string; rate: number }[];
 }
@@ -200,10 +225,11 @@ export const DEFAULT_SETTINGS: SettingsMap = {
     dueDays: 14, skonto: null, defaultFormat: 'zugferd', smallBusiness: false,
     mailSubject: 'Rechnung {nummer}', mailText: 'Guten Tag,\n\nanbei erhalten Sie unsere Rechnung {nummer} über {betrag}, zahlbar bis {faellig}.\n\nMit freundlichen Grüßen\n{firma}',
     accountingEmail: '',
+    managerIds: [],
     datev: { consultantNo: '', clientNo: '', chart: 'SKR03', accountLength: 4, firstDebtor: 10000, revenue19: '8400', revenue7: '8300', revenueEu: '8125', revenueExport: '8120', revenueReverse: '8337', revenueSmall: '8195' },
   },
   finance: {
-    approvalLimit: 1000, approverIds: [], taxBasis: 'soll', firstCreditor: 70000,
+    approvalLimit: 1000, approverIds: [], managerIds: [], taxBasis: 'soll', firstCreditor: 70000,
     dunning: [
       { days: 7, fee: 0, title: 'Zahlungserinnerung', text: 'sicher ist es Ihrer Aufmerksamkeit entgangen: Für die unten genannte Rechnung konnten wir noch keinen Zahlungseingang feststellen. Wir bitten Sie, den offenen Betrag in den nächsten Tagen zu überweisen. Sollten Sie inzwischen gezahlt haben, betrachten Sie dieses Schreiben bitte als gegenstandslos.' },
       { days: 14, fee: 5, title: '1. Mahnung', text: 'leider ist die unten genannte Rechnung trotz unserer Erinnerung noch nicht beglichen. Bitte überweisen Sie den offenen Betrag einschließlich Mahngebühr innerhalb von 7 Tagen.' },
@@ -272,6 +298,11 @@ export const DEFAULT_SETTINGS: SettingsMap = {
     userFilter: '(sAMAccountName={{username}})', displayNameAttr: 'displayName', emailAttr: 'mail',
     adminGroupDn: '', teamleadGroupDn: '', tlsRejectUnauthorized: true,
   },
+  oidc: {
+    enabled: false, label: 'Mit Firmenkonto (SSO) anmelden', issuerUrl: '', clientId: '', clientSecret: '',
+    scopes: 'openid profile email', adminGroup: '', teamleadGroup: '', autoCreate: true,
+  },
+  system: { offlineMode: false, stunUrls: [] },
   mailSignature: { enabled: false, mode: 'default', html: '' },
   mailOAuth: { microsoftClientId: '', microsoftClientSecret: '', microsoftTenant: 'common', googleClientId: '', googleClientSecret: '' },
   mail: {
@@ -288,7 +319,7 @@ export const DEFAULT_SETTINGS: SettingsMap = {
 
 /** Felder, die nie an Nicht-Administratoren oder in Exporte im Klartext gehen */
 export const SECRET_PATHS: [keyof SettingsMap, string][] = [
-  ['ldap', 'bindPassword'], ['mail', 'password'], ['mailOAuth', 'microsoftClientSecret'], ['mailOAuth', 'googleClientSecret'], ['ai', 'apiKey'], ['security', 'internalSecret'],
+  ['ldap', 'bindPassword'], ['oidc', 'clientSecret'], ['mail', 'password'], ['mailOAuth', 'microsoftClientSecret'], ['mailOAuth', 'googleClientSecret'], ['ai', 'apiKey'], ['security', 'internalSecret'],
   ['phone', 'fritzPassword'], ['phone', 'amiPassword'], ['phone', 'sipgateToken'],
 ];
 

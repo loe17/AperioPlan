@@ -16,7 +16,9 @@ export function ScanModal({ title = 'Scannen', hint, onCode, onClose, keepOpen }
   const [manual, setManual] = useState('');
   const [err, setErr] = useState('');
   const [last, setLast] = useState('');
-  const supported = typeof window !== 'undefined' && Boolean(window.BarcodeDetector) && Boolean(navigator.mediaDevices?.getUserMedia);
+  const [cameraActive, setCameraActive] = useState(false);
+  const hasNative = typeof window !== 'undefined' && Boolean(window.BarcodeDetector);
+  const canCamera = typeof window !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia);
   const busy = useRef(false);
   const lastAt = useRef<{ code: string; t: number }>({ code: '', t: 0 });
   const handle = async (code: string) => {
@@ -30,32 +32,64 @@ export function ScanModal({ title = 'Scannen', hint, onCode, onClose, keepOpen }
     if (!keepOpen) onClose();
   };
   useEffect(() => {
-    if (!supported) return;
+    if (!canCamera) return;
     let stream: MediaStream | null = null, raf = 0, stop = false;
     (async () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
         if (stop) { stream.getTracks().forEach((t) => t.stop()); return; }
-        const v = video.current!; v.srcObject = stream; await v.play();
-        const det = new window.BarcodeDetector!({ formats: ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39', 'data_matrix', 'upc_a', 'itf'] });
-        const tick = async () => {
+        const v = video.current;
+        if (!v) { stream.getTracks().forEach((t) => t.stop()); return; }
+        v.srcObject = stream; await v.play();
+        setCameraActive(true);
+        if (hasNative) {
+          const det = new window.BarcodeDetector!({ formats: ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39', 'data_matrix', 'upc_a', 'itf'] });
+          const tick = async () => {
+            if (stop) return;
+            if (!busy.current && v.readyState >= 2) {
+              busy.current = true;
+              try { const r = await det.detect(v); if (r[0]?.rawValue) await handle(r[0].rawValue); } catch { /* nächstes Bild */ }
+              busy.current = false;
+            }
+            raf = requestAnimationFrame(() => void tick());
+          };
+          void tick();
+        } else {
+          // Fallback für Safari / iOS / Firefox: QR-Erkennung per Canvas + jsQR
+          const { default: jsQR } = await import('jsqr');
           if (stop) return;
-          if (!busy.current && v.readyState >= 2) {
-            busy.current = true;
-            try { const r = await det.detect(v); if (r[0]?.rawValue) await handle(r[0].rawValue); } catch { /* nächstes Bild */ }
-            busy.current = false;
-          }
-          raf = requestAnimationFrame(() => void tick());
-        };
-        void tick();
+          const canvas = document.createElement('canvas');
+          const ctx2d = canvas.getContext('2d', { willReadFrequently: true });
+          const tick = async () => {
+            if (stop) return;
+            if (!busy.current && ctx2d && v.readyState >= 2 && v.videoWidth > 0) {
+              busy.current = true;
+              try {
+                canvas.width = v.videoWidth;
+                canvas.height = v.videoHeight;
+                ctx2d.drawImage(v, 0, 0, canvas.width, canvas.height);
+                const img = ctx2d.getImageData(0, 0, canvas.width, canvas.height);
+                const hit = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+                if (hit?.data) await handle(hit.data);
+              } catch { /* nächstes Bild */ }
+              busy.current = false;
+            }
+            raf = requestAnimationFrame(() => void tick());
+          };
+          void tick();
+        }
       } catch { setErr('Kein Zugriff auf die Kamera. Bitte im Browser erlauben – oder den Code eintippen.'); }
     })();
     return () => { stop = true; cancelAnimationFrame(raf); stream?.getTracks().forEach((t) => t.stop()); };
-  }, [supported]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [canCamera, hasNative]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <Modal title={title} onClose={onClose}>
-      {supported && !err ? <div className="scan-video"><video ref={video} muted playsInline /><div className="scan-frame" /></div>
-        : <p className="muted small">{err || 'Ihr Browser kann nicht mit der Kamera scannen (z. B. Firefox oder Safari). Code eintippen oder einen Handscanner verwenden.'}</p>}
+      {canCamera && !err ? (
+        <>
+          <div className="scan-video"><video ref={video} muted playsInline /><div className="scan-frame" /></div>
+          {!hasNative && cameraActive && <p className="muted small" style={{ marginTop: 6 }}>QR-Kamera-Modus aktiv (für 1D-Barcodes bitte Code eintippen oder Handscanner nutzen).</p>}
+        </>
+      ) : <p className="muted small">{err || 'Kein Kamerazugriff verfügbar. Code eintippen oder einen Handscanner verwenden.'}</p>}
       {hint && <p className="small muted">{hint}</p>}
       <form className="row" style={{ marginTop: 10 }} onSubmit={(e) => { e.preventDefault(); void handle(manual); setManual(''); }}>
         <input autoFocus value={manual} onChange={(e) => setManual(e.target.value)} placeholder="Code eintippen oder Handscanner" />

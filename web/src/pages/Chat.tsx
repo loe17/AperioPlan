@@ -19,6 +19,7 @@ export default function ChatPage() {
   const [newDm, setNewDm] = useState(false);
   const [groupEdit, setGroupEdit] = useState<GroupDetail | 'new' | null>(null);
   const [leave, setLeave] = useState<string | null>(null);
+  const [listOpen, setListOpen] = useState(false);
   const act = useAction();
   const active = params.get('channel');
 
@@ -35,8 +36,12 @@ export default function ChatPage() {
   const openGroup = async (id: string) => setGroupEdit(await get<GroupDetail>(`/chat/groups/${id}`));
 
   return (
-    <div className="chat">
+    <div className={`chat ${listOpen ? 'list-open' : ''}`}>
       <div className="chat-list">
+        <div className="row mobile-only" style={{ marginBottom: 8 }}>
+          <b className="grow">Kanäle</b>
+          <button type="button" className="btn ghost sm" onClick={() => setListOpen(false)}><Icon name="x" /></button>
+        </div>
         {sections.map(([kind, label]) => {
           const list = channels?.filter((c) => c.kind === kind) ?? [];
           if (kind === 'group' && !list.length) return (
@@ -59,7 +64,7 @@ export default function ChatPage() {
               {list.map((c) => {
                 const other = users.find((u) => u.id === c.otherUserId);
                 return (
-                  <div key={c.id} className={`nav-item ${active === c.id ? 'active' : ''}`} onClick={() => setParams({ channel: c.id })}>
+                  <div key={c.id} className={`nav-item ${active === c.id ? 'active' : ''}`} onClick={() => { setParams({ channel: c.id }); setListOpen(false); }}>
                     <span className="ico">{kind === 'direct' ? <Avatar id={c.otherUserId} name={c.name} /> : kind === 'project' ? <EntityIcon value={c.projectIcon} /> : kind === 'group' ? <EntityIcon value={c.icon} /> : <Icon name="team" />}</span>
                     <span className="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}</span>
                     {kind === 'direct' && <PresenceDot user={other} />}
@@ -76,11 +81,14 @@ export default function ChatPage() {
         <ChatView key={current.id} channelId={current.id} title={current.name}
           subtitle={current.kind === 'direct' ? <span className="row" style={{ gap: 6, display: 'inline-flex' }}><PresenceDot user={otherUser} /> {presenceLine(otherUser)}</span>
             : current.kind === 'group' ? `${current.memberCount} Mitglieder` : undefined}
-          actions={current.kind === 'group' ? <>
-            <button className="btn sm" onClick={() => openGroup(current.id)}><Icon name="users" /> Mitglieder</button>
-            <button className="btn sm ghost" onClick={() => setLeave(current.id)}>Verlassen</button>
-          </> : undefined} />
-      ) : <div className="chat-main"><Empty icon="chat" title="Unterhaltung auswählen" /></div>}
+          actions={<>
+            <button type="button" className="btn sm mobile-only" onClick={() => setListOpen(!listOpen)}><Icon name="menu" /> Kanäle</button>
+            {current.kind === 'group' && <>
+              <button className="btn sm" onClick={() => openGroup(current.id)}><Icon name="users" /> Mitglieder</button>
+              <button className="btn sm ghost" onClick={() => setLeave(current.id)}>Verlassen</button>
+            </>}
+          </>} />
+      ) : <div className="chat-main"><div className="mobile-only" style={{ padding: 10 }}><button type="button" className="btn sm" onClick={() => setListOpen(true)}><Icon name="menu" /> Kanäle öffnen</button></div><Empty icon="chat" title="Unterhaltung auswählen" /></div>}
       {groupEdit && <GroupModal group={groupEdit === 'new' ? null : groupEdit} onClose={() => setGroupEdit(null)}
         onSaved={async (id) => { setGroupEdit(null); invalidate('/chat/channels'); await reload(); if (id) setParams({ channel: id }); }} />}
       {leave && <Confirm text="Gruppe verlassen? Sie sehen danach keine neuen Nachrichten mehr." confirmLabel="Verlassen" danger onClose={() => setLeave(null)}

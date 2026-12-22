@@ -52,7 +52,7 @@ export async function api<T = any>(url: string, opts: { method?: string; body?: 
   return data as T;
 }
 
-export const get = <T = any>(url: string) => api<T>(url);
+export const get = <T = any>(url: string, opts?: { signal?: AbortSignal; quiet?: boolean }) => api<T>(url, opts);
 export const post = <T = any>(url: string, body: unknown = {}) => api<T>(url, { method: 'POST', body });
 export const patch = <T = any>(url: string, body: unknown) => api<T>(url, { method: 'PATCH', body });
 export const put = <T = any>(url: string, body: unknown) => api<T>(url, { method: 'PUT', body });
@@ -68,6 +68,7 @@ export function upload(url: string, form: FormData, onProgress?: (p: number) => 
     xhr.onload = () => {
       let body: any = null;
       try { body = JSON.parse(xhr.responseText); } catch { /* leer */ }
+      if (xhr.status === 401 && !url.startsWith('/auth/')) onUnauthorized?.();
       if (xhr.status >= 200 && xhr.status < 300) { report('POST', url, startedAt, true); resolve(body); }
       else { report('POST', url, startedAt, false, body?.error ?? xhr.statusText); reject(new ApiError(xhr.status, body?.error ?? xhr.statusText)); }
     };

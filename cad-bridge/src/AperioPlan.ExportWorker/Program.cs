@@ -26,12 +26,14 @@ namespace AperioPlan.ExportWorker
             string temp = Path.Combine(Path.GetTempPath(), "AperioPlanExport");
             string worker = "ExportWorker@" + Environment.MachineName;
 
+            bool stop = false;
+            Console.CancelKeyPress += (s, ev) => { ev.Cancel = true; stop = true; };
             SldWorks sw = null;
             using (var api = settings.CreateClient())
             {
                 Console.WriteLine($"AperioPlan Export-Dienst – {api.BaseUrl} – Formate: {string.Join(", ", formats)}");
                 DateTime lastHello = DateTime.MinValue;
-                while (true)
+                while (!stop)
                 {
                     if (DateTime.Now - lastHello > TimeSpan.FromMinutes(5))
                     {
@@ -55,20 +57,36 @@ namespace AperioPlan.ExportWorker
                         }
                         Console.WriteLine($"{DateTime.Now:T}  {job.Format.ToUpperInvariant()}  {job.Item.Number}");
                         sw = sw ?? StartSolidWorks();
-                        string result = Export(api, sw, job, temp);
-                        api.CompleteExport(job.Id, result);
-                        Console.WriteLine("            erledigt: " + Path.GetFileName(result));
+                        string jobDir = Path.Combine(temp, Path.GetFileName(job.Id));
+                        try
+                        {
+                            string result = Export(api, sw, job, jobDir);
+                            api.CompleteExport(job.Id, result);
+                            Console.WriteLine("            erledigt: " + Path.GetFileName(result));
+                        }
+                        finally
+                        {
+                            try { if (Directory.Exists(jobDir)) Directory.Delete(jobDir, true); } catch { /* egal */ }
+                        }
                     }
                     catch (Exception e)
                     {
                         Console.Error.WriteLine("            Fehler: " + e.Message);
                         if (job != null) try { api.FailExport(job.Id, e.Message); } catch { /* Server nicht erreichbar */ }
-                        if (e is System.Runtime.InteropServices.COMException) sw = null; // SolidWorks neu starten
+                        if (e is System.Runtime.InteropServices.COMException)
+                        {
+                            try { if (sw != null) System.Runtime.InteropServices.Marshal.FinalReleaseComObject(sw); } catch { }
+                            sw = null; // SolidWorks neu starten
+                        }
                         Thread.Sleep(TimeSpan.FromSeconds(5));
                     }
                 }
             }
-            sw?.ExitApp();
+            if (sw != null)
+            {
+                try { sw.ExitApp(); } catch { }
+                try { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(sw); } catch { }
+            }
             return 0;
         }
 
@@ -86,22 +104,22 @@ namespace AperioPlan.ExportWorker
             return sw;
         }
 
-        private static string Export(ApiClient api, SldWorks sw, ExportJob job, string temp)
+        private static string Export(ApiClient api, SldWorks sw, ExportJob job, string jobDir)
         {
-            string jobDir = Path.Combine(temp, job.Id);
             Directory.CreateDirectory(jobDir);
-            string file = Path.Combine(jobDir, job.Item.FileName);
+            string file = Path.Combine(jobDir, Path.GetFileName(job.Item.FileName));
             api.Download(job.DownloadUrl, file);
-            if (job.ReferencedModelUrl != null) api.Download(job.ReferencedModelUrl, Path.Combine(jobDir, job.ReferencedModelFileName));
+            if (job.ReferencedModelUrl != null) api.Download(job.ReferencedModelUrl, Path.Combine(jobDir, Path.GetFileName(job.ReferencedModelFileName)));
 
             int type = job.Item.CadType == CadType.Drawing ? (int)swDocumentTypes_e.swDocDRAWING
                 : job.Item.CadType == CadType.Assembly ? (int)swDocumentTypes_e.swDocASSEMBLY : (int)swDocumentTypes_e.swDocPART;
             int errors = 0, warnings = 0;
             var doc = sw.OpenDoc6(file, type, (int)(swOpenDocOptions_e.swOpenDocOptions_Silent | swOpenDocOptions_e.swOpenDocOptions_ReadOnly), "", ref errors, ref warnings) as ModelDoc2;
             if (doc == null) throw new InvalidOperationException($"SolidWorks konnte {job.Item.FileName} nicht öffnen (Fehler {errors})");
+            int? prevDxfOpt = null;
             try
             {
-                string target = Path.Combine(jobDir, job.TargetName);
+                string target = Path.Combine(jobDir, Path.GetFileName(job.TargetName));
                 object exportData = null;
                 if (job.Format == "pdf")
                 {
@@ -111,7 +129,10 @@ namespace AperioPlan.ExportWorker
                     exportData = pdf;
                 }
                 if (job.Format == "dxf" && doc is DrawingDoc)
+                {
+                    prevDxfOpt = sw.GetUserPreferenceIntegerValue((int)swUserPreferenceIntegerValue_e.swDxfMultiSheetOption);
                     sw.SetUserPreferenceIntegerValue((int)swUserPreferenceIntegerValue_e.swDxfMultiSheetOption, (int)swDxfMultisheet_e.swDxfSeparateSheets);
+                }
                 bool ok = doc.Extension.SaveAs(target, (int)swSaveAsVersion_e.swSaveAsCurrentVersion, (int)swSaveAsOptions_e.swSaveAsOptions_Silent, exportData, ref errors, ref warnings);
                 if (!ok || !File.Exists(target))
                 {
@@ -124,7 +145,9 @@ namespace AperioPlan.ExportWorker
             }
             finally
             {
-                sw.CloseDoc(doc.GetTitle());
+                if (prevDxfOpt.HasValue) try { sw.SetUserPreferenceIntegerValue((int)swUserPreferenceIntegerValue_e.swDxfMultiSheetOption, prevDxfOpt.Value); } catch { }
+                try { sw.CloseDoc(doc.GetTitle()); } catch { }
+                try { System.Runtime.InteropServices.Marshal.ReleaseComObject(doc); } catch { }
             }
         }
     }

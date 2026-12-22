@@ -23,23 +23,44 @@ namespace AperioPlan.Core
     public class ApiClient : IDisposable
     {
         private readonly HttpClient _http;
+        private readonly string _token;
+        private readonly Uri _baseUri;
         public string BaseUrl { get; }
 
         public ApiClient(string baseUrl, string token, TimeSpan? timeout = null)
         {
             if (string.IsNullOrWhiteSpace(baseUrl)) throw new ArgumentException("Server-Adresse fehlt");
             BaseUrl = baseUrl.TrimEnd('/');
+            _baseUri = new Uri(BaseUrl);
+            if (_baseUri.Scheme != Uri.UriSchemeHttp && _baseUri.Scheme != Uri.UriSchemeHttps)
+                throw new ArgumentException("Nur http:// oder https:// als Server-Adresse erlaubt");
+            _token = token ?? "";
 #if NETFRAMEWORK
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
 #endif
             _http = new HttpClient { Timeout = timeout ?? TimeSpan.FromMinutes(30) };
-            _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            _http.DefaultRequestHeaders.UserAgent.ParseAdd("AperioPlan-CadBridge/1.0");
+            var ver = string.IsNullOrEmpty(BridgeVersion) ? "0.5.0" : BridgeVersion;
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd("AperioPlan-CadBridge/" + ver);
         }
 
         public void Dispose() => _http.Dispose();
 
-        private string Url(string path) => path.StartsWith("http") ? path : BaseUrl + (path.StartsWith("/api") ? path : "/api" + path);
+        private string Url(string path) => path.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? path : BaseUrl + (path.StartsWith("/api", StringComparison.Ordinal) ? path : "/api" + path);
+
+        private HttpRequestMessage CreateRequest(HttpMethod method, string path)
+        {
+            var uri = new Uri(Url(path));
+            var req = new HttpRequestMessage(method, uri);
+            // API-Schlüssel ausschließlich an den eigenen AperioPlan-Server senden (niemals an Dritt-Hosts wie GitHub)
+            if (!string.IsNullOrEmpty(_token)
+                && string.Equals(uri.Scheme, _baseUri.Scheme, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(uri.Host, _baseUri.Host, StringComparison.OrdinalIgnoreCase)
+                && uri.Port == _baseUri.Port)
+            {
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+            }
+            return req;
+        }
 
         private static async Task<object> Read(HttpResponseMessage res)
         {
@@ -55,7 +76,7 @@ namespace AperioPlan.Core
 
         public async Task<object> SendAsync(HttpMethod method, string path, object body = null)
         {
-            using (var req = new HttpRequestMessage(method, Url(path)))
+            using (var req = CreateRequest(method, path))
             {
                 if (body != null) req.Content = new StringContent(Json.Stringify(body), Encoding.UTF8, "application/json");
                 using (var res = await _http.SendAsync(req).ConfigureAwait(false)) return await Read(res).ConfigureAwait(false);
@@ -77,8 +98,12 @@ namespace AperioPlan.Core
                 var fileContent = new StreamContent(stream);
                 fileContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
                 content.Add(fileContent, "file", Path.GetFileName(filePath));
-                using (var res = await _http.PostAsync(Url(path), content).ConfigureAwait(false))
-                    return await Read(res).ConfigureAwait(false) as Dictionary<string, object>;
+                using (var req = CreateRequest(HttpMethod.Post, path))
+                {
+                    req.Content = content;
+                    using (var res = await _http.SendAsync(req).ConfigureAwait(false))
+                        return await Read(res).ConfigureAwait(false) as Dictionary<string, object>;
+                }
             }
         }
 
@@ -99,8 +124,12 @@ namespace AperioPlan.Core
                         fc.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
                         content.Add(fc, f.Key, Path.GetFileName(f.Value));
                     }
-                    using (var res = await _http.PostAsync(Url(path), content).ConfigureAwait(false))
-                        return await Read(res).ConfigureAwait(false) as Dictionary<string, object>;
+                    using (var req = CreateRequest(HttpMethod.Post, path))
+                    {
+                        req.Content = content;
+                        using (var res = await _http.SendAsync(req).ConfigureAwait(false))
+                            return await Read(res).ConfigureAwait(false) as Dictionary<string, object>;
+                    }
                 }
                 finally { foreach (var s in streams) s.Dispose(); }
             }
@@ -114,7 +143,8 @@ namespace AperioPlan.Core
 
         public async Task DownloadAsync(string path, string targetFile)
         {
-            using (var res = await _http.GetAsync(Url(path), HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
+            using (var req = CreateRequest(HttpMethod.Get, path))
+            using (var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
             {
                 if (!res.IsSuccessStatusCode) await Read(res).ConfigureAwait(false);
                 Directory.CreateDirectory(Path.GetDirectoryName(targetFile));

@@ -10,7 +10,7 @@ import { Confirm, Empty, Field, Modal, Pill, SlideOver, Tabs, useAction, useToas
 import { Icon } from '../components/Icon';
 import { ProjectSelect, uploadForm } from '../modules/Pickers';
 import { ProjectGroups, TabHead, useGrouping, type TabProps } from '../modules/ProjectApps';
-import { useAdminSettings } from './Settings';
+import { useAdminSettings } from '../lib/hooks';
 import { UserPicker } from '../components/UserPicker';
 import { useSession } from '../session';
 

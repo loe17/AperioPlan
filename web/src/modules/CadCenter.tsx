@@ -9,6 +9,7 @@ import { useSession, type PublicSettings } from '../session';
 import { fmtBytes, fmtDateTime } from '../lib/format';
 import { CAD_STATE_META, Confirm, Empty, Field, Modal, Pill, SlideOver, StatusPill, Tabs, useAction, useToast } from '../components/ui';
 import { Comments } from '../components/TaskPanel';
+import { usePrompt } from '../components/PromptModal';
 import { Icon } from '../components/Icon';
 
 export interface CadItem {
@@ -60,7 +61,7 @@ export function CadCenter({ projectId, canEdit = true }: { projectId?: string; c
         <select value={type} onChange={(e) => setType(e.target.value)}><option value="">Alle Typen</option>{Object.entries(TYPE_META).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
         <select value={state} onChange={(e) => setState(e.target.value)}><option value="">Alle Status</option>{Object.entries(CAD_STATE_META).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select>
         <label className="row small" style={{ gap: 4 }}><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> von mir ausgecheckt</label>
-        <span className="muted small">{items.length} Einträge</span>
+        <span className="muted small">{rows.length} Einträge{items.length > rows.length ? ` (${items.length} inkl. Zeichnungen)` : ''}</span>
         {canEdit && me?.role !== 'guest' && <button className="btn primary right" onClick={() => setCreating(true)}>＋ Neue Nummer</button>}
       </div>
       {!rows.length ? <Empty icon="cad" title="Noch keine CAD-Daten">Teile und Baugruppen werden beim Speichern in SolidWorks über den CAD-Wächter angelegt – oder hier über „Neue Nummer“.</Empty> : (
@@ -172,6 +173,7 @@ function CadItemPanel({ id, onClose, onOpen, onChanged }: { id: string; onClose:
   const { data: item, reload } = useApi<any>(`/cad/items/${id}`);
   const { me, settings } = useSession();
   const act = useAction();
+  const ask = usePrompt();
   const toast = useToast();
   const [tab, setTab] = useTabState<'props' | 'bom' | 'used' | 'history' | 'comments'>('cad-item', 'props', 'itemTab');
   const [stateTo, setStateTo] = useState<string | null>(null);
@@ -207,7 +209,8 @@ function CadItemPanel({ id, onClose, onOpen, onChanged }: { id: string; onClose:
           const f = e.target.files?.[0];
           e.target.value = '';
           if (!f) return;
-          const c = prompt('Kommentar zum Einchecken', comment) ?? '';
+          const c = await ask({ title: 'Einchecken', label: 'Kommentar zum Einchecken', defaultValue: comment, confirmLabel: 'Einchecken' });
+          if (c === null) return;
           setComment('');
           const fd = new FormData();
           fd.append('comment', c);

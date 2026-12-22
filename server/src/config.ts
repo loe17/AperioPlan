@@ -24,6 +24,14 @@ export const config = {
   sessionDays: Number(env.SESSION_DAYS ?? 14),
   /** Schlüssel für verschlüsselte Sicherungen (falls leer: aus Einstellungen) */
   backupKey: env.BACKUP_KEY ?? '',
+  /** Externer Master-Key für DB-Geheimnisse (TOTP, E-Mail-Passwörter, KI-Schlüssel) */
+  appMasterKey: env.APP_MASTER_KEY ?? '',
+  /** Gemeinsames Geheimnis für zeitlich begrenzte Coturn-TURN-Zugangsdaten (--use-auth-secret) */
+  turnSecret: env.TURN_SECRET ?? env.TURN_PASSWORD ?? '',
+  /** Erlaubt ausgehende Verbindungen (Webhooks/CalDAV/Mail) zu internen/privaten Netzadressen */
+  allowPrivateOutbound: bool(env.ALLOW_PRIVATE_OUTBOUND, false),
+  /** Strikter Offline-Modus (keine externen STUN-/Wetter-/GitHub-Abfragen) */
+  offlineMode: bool(env.OFFLINE_MODE, false),
   logLevel: env.LOG_LEVEL ?? 'info',
   /** GitHub-Repository für die Update-Prüfung */
   updateRepo: env.UPDATE_REPO ?? 'loe17/AperioPlan',

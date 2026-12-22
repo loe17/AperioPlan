@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AppContext } from '../context';
 import { buildIcs, parseIcs, type IcsEvent } from '../lib/ical';
+import { assertSafeUrl } from '../lib/ssrf';
 import { openSecret } from './secrets';
 
 export interface CalendarAccount {
@@ -20,8 +21,19 @@ const xmlUnescape = (v: string) => v.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'
 
 async function davFetch(ctx: AppContext, acc: CalendarAccount, url: string, method: string, body?: string, headers: Record<string, string> = {}) {
   const auth: Record<string, string> = acc.username ? { Authorization: `Basic ${Buffer.from(`${acc.username}:${(await openSecret(ctx, acc.password_sealed)) ?? ""}`).toString('base64')}` } : {};
-  const res = await fetch(url, { method, body, headers: { ...auth, ...headers }, redirect: 'follow', signal: AbortSignal.timeout(20000) });
-  return res;
+  let current = url;
+  for (let hop = 0; hop < 5; hop++) {
+    await assertSafeUrl(current, { allowPrivate: ctx.config.allowPrivateOutbound });
+    const res = await fetch(current, { method, body, headers: { ...auth, ...headers }, redirect: 'manual', signal: AbortSignal.timeout(20000) });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get('location');
+      if (!loc) return res;
+      current = new URL(loc, current).toString();
+      continue;
+    }
+    return res;
+  }
+  throw new Error('Zu viele Weiterleitungen beim Kalender-Server');
 }
 
 function abs(base: string, href: string) {

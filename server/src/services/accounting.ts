@@ -9,17 +9,22 @@ import type { DatevBooking } from '../lib/datev';
 export interface OutgoingRow { id: string; number: string; kind: string; status: string; account_id: string; account_number: string; account_name: string; vat_id: string; invoice_date: string;
   service_to: string | null; total_net: string; total_tax: string; total_gross: string; tax_mode: string; positions: InvoicePosition[]; vat_rate: string; pdf_path: string | null; xml_path: string | null; project_number: string | null }
 
-/** Debitoren- bzw. Kreditorenkonto vergeben (fortlaufend ab der eingestellten ersten Nummer) */
+/** Debitoren- bzw. Kreditorenkonto atomar vergeben (fortlaufend ab der eingestellten ersten Nummer) */
 export async function personalAccount(ctx: AppContext, accountId: string, kind: 'debtor' | 'creditor'): Promise<string> {
   const { sql } = ctx;
-  if (kind === 'debtor') {
-    const first = (await ctx.settings.get('invoicing')).datev.firstDebtor;
-    await sql`update crm_accounts set datev_account = (select greatest(${first - 1}, coalesce(max(datev_account), 0)) + 1 from crm_accounts) where id = ${accountId} and datev_account is null`;
-    return String((await sql<{ n: number }[]>`select datev_account as n from crm_accounts where id = ${accountId}`)[0]!.n);
-  }
-  const first = (await ctx.settings.get('finance')).firstCreditor;
-  await sql`update crm_accounts set datev_creditor = (select greatest(${first - 1}, coalesce(max(datev_creditor), 0)) + 1 from crm_accounts) where id = ${accountId} and datev_creditor is null`;
-  return String((await sql<{ n: number }[]>`select datev_creditor as n from crm_accounts where id = ${accountId}`)[0]!.n);
+  const first = kind === 'debtor'
+    ? (await ctx.settings.get('invoicing')).datev.firstDebtor
+    : (await ctx.settings.get('finance')).firstCreditor;
+  const lockId = kind === 'debtor' ? 71001 : 71002;
+  return sql.begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(${lockId})`;
+    if (kind === 'debtor') {
+      await tx`update crm_accounts set datev_account = (select greatest(${first - 1}, coalesce(max(datev_account), 0)) + 1 from crm_accounts) where id = ${accountId} and datev_account is null`;
+      return String((await tx<{ n: number }[]>`select datev_account as n from crm_accounts where id = ${accountId}`)[0]!.n);
+    }
+    await tx`update crm_accounts set datev_creditor = (select greatest(${first - 1}, coalesce(max(datev_creditor), 0)) + 1 from crm_accounts) where id = ${accountId} and datev_creditor is null`;
+    return String((await tx<{ n: number }[]>`select datev_creditor as n from crm_accounts where id = ${accountId}`)[0]!.n);
+  });
 }
 
 export async function outgoingInvoiceBookings(ctx: AppContext, from: string, to: string) {

@@ -4,7 +4,7 @@ import { post } from '../lib/api';
 import { useSession } from '../session';
 import { Empty, Field, useAction } from '../components/ui';
 import { Icon } from '../components/Icon';
-import { useAdminSettings } from './Settings';
+import { useAdminSettings } from '../lib/hooks';
 
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 

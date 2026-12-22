@@ -31,12 +31,14 @@ namespace AperioPlan.ViewConverter
             string worker = Environment.MachineName;
             string temp = Path.Combine(Path.GetTempPath(), "AperioPlanView3D");
 
+            bool stop = false;
+            Console.CancelKeyPress += (s, ev) => { ev.Cancel = true; stop = true; };
             using (var api = settings.CreateClient())
             {
                 Console.WriteLine($"AperioPlan Umwandlungsdienst – {api.BaseUrl}");
                 Console.WriteLine($"Programme: {string.Join(", ", converters.Select((c) => c.Program))} – Formate: {string.Join(", ", formats)}");
                 DateTime lastHello = DateTime.MinValue;
-                while (true)
+                while (!stop)
                 {
                     if (DateTime.Now - lastHello > TimeSpan.FromMinutes(5))
                     {
@@ -44,6 +46,7 @@ namespace AperioPlan.ViewConverter
                         try { api.Hello("export", "3D-Umwandlung: " + string.Join(", ", converters.Select((c) => c.Program))); } catch { /* Server kurz nicht erreichbar */ }
                     }
                     string jobId = null;
+                    string dir = null;
                     try
                     {
                         var r = api.Post("/view3d/conversions/claim", new Dictionary<string, object>
@@ -58,20 +61,21 @@ namespace AperioPlan.ViewConverter
                             continue;
                         }
                         jobId = job.Str("id");
-                        string fileName = job.Str("fileName"), format = job.Str("format"), networkPath = job.Str("networkPath");
+                        string safeJobId = Path.GetFileName(jobId);
+                        string fileName = Path.GetFileName(job.Str("fileName")), format = job.Str("format"), networkPath = job.Str("networkPath");
                         Console.WriteLine($"{DateTime.Now:T}  {fileName}");
-                        string dir = Path.Combine(temp, jobId);
+                        dir = Path.Combine(temp, safeJobId);
                         Directory.CreateDirectory(dir);
                         // Baugruppen direkt im Netzwerkordner öffnen, damit die Teile gefunden werden; sonst herunterladen
                         string source = !string.IsNullOrEmpty(networkPath) && File.Exists(networkPath) ? networkPath : Path.Combine(dir, fileName);
                         if (source != networkPath) api.Download(job.Str("downloadUrl"), source);
-                        string target = Path.Combine(dir, Path.GetFileNameWithoutExtension(fileName) + ".step");
                         var conv = converters.First((c) => c.Formats.Contains(format));
+                        string ext = conv.Program.IndexOf("Solid Edge", StringComparison.OrdinalIgnoreCase) >= 0 ? ".stp" : ".step";
+                        string target = Path.Combine(dir, Path.GetFileNameWithoutExtension(fileName) + ext);
                         conv.ToStep(source, target);
                         if (!File.Exists(target) || new FileInfo(target).Length == 0) throw new InvalidOperationException("Es wurde keine STEP-Datei erzeugt.");
                         api.Upload("/view3d/conversions/" + jobId + "/complete", target);
                         Console.WriteLine("            erledigt");
-                        try { Directory.Delete(dir, true); } catch { /* egal */ }
                     }
                     catch (Exception e)
                     {
@@ -80,6 +84,10 @@ namespace AperioPlan.ViewConverter
                         if (jobId != null) try { api.Post("/view3d/conversions/" + jobId + "/fail", new Dictionary<string, object> { ["error"] = msg }); } catch { /* Server nicht erreichbar */ }
                         if (e is COMException || e.InnerException is COMException) foreach (var c in converters) c.Reset();
                         Thread.Sleep(TimeSpan.FromSeconds(5));
+                    }
+                    finally
+                    {
+                        if (dir != null) try { Directory.Delete(dir, true); } catch { /* egal */ }
                     }
                 }
             }

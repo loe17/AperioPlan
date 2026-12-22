@@ -74,7 +74,9 @@ export default async function dashboardRoutes(app: FastifyInstance, ctx: AppCont
     return r;
   });
 
+  const isOffline = async () => ctx.config.offlineMode || Boolean((await ctx.settings.get('system')).offlineMode);
   const fetchJson = async (url: string) => {
+    if (await isOffline()) throw new HttpError(503, 'Offline-Modus aktiv – der externe Wetterdienst ist deaktiviert');
     const res = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'AperioPlan' } }).catch(() => null);
     if (!res?.ok) throw new HttpError(502, 'Der Wetterdienst ist gerade nicht erreichbar');
     return res.json() as Promise<any>;

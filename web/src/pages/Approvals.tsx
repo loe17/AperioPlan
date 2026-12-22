@@ -11,7 +11,7 @@ import { Icon } from '../components/Icon';
 import { UserPicker } from '../components/UserPicker';
 import { ProjectSelect, uploadForm } from '../modules/Pickers';
 import { ProjectGroups, TabHead, useGrouping, type TabProps } from '../modules/ProjectApps';
-import { useAdminSettings } from './Settings';
+import { useAdminSettings } from '../lib/hooks';
 
 const STATUS: Record<string, [string, string]> = { pending: ['offen', 'amber'], approved: ['genehmigt', 'green'], rejected: ['abgelehnt', 'red'], withdrawn: ['zurückgezogen', ''] };
 const FIELD_TYPES: Record<string, string> = { text: 'Text', textarea: 'langer Text', number: 'Zahl', money: 'Betrag (€)', date: 'Datum', select: 'Auswahl', checkbox: 'Ja/Nein' };

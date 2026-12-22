@@ -40,26 +40,32 @@ export function Chart({ kind, rows, series, format, unit = '', height = 280 }: P
   if (kind === 'hbar') {
     const bh = series.length > 1 ? 10 : 16;
     const rowH = Math.max(26, names.length * (bh + 2) + 10);
-    const labelW = Math.min(170, Math.round(width * 0.32));
     const W = width;
-    const plotW = W - labelW - 80;
+    const maxLen = Math.max(0, ...rows.map((r) => r.key.length));
+    const labelW = Math.min(Math.max(110, Math.round(W * 0.4)), Math.max(110, maxLen * 7 + 16));
+    const maxChars = Math.max(10, Math.floor((labelW - 14) / 6.8));
+    const plotW = Math.max(60, W - labelW - 86);
     const x = (v: number) => labelW + ((v - min) / (max - min || 1)) * plotW;
     return (
       <div className="viz" ref={wrap} onMouseLeave={() => setTip(null)}>
         {legend}
         <svg viewBox={`0 0 ${W} ${rows.length * rowH + 8}`} width={W} height={rows.length * rowH + 8} role="img">
-          {rows.map((r, i) => (
-            <g key={r.key} transform={`translate(0 ${i * rowH})`} onMouseMove={(e) => move(e, i)}>
-              <rect x={0} y={0} width={W} height={rowH} fill="transparent" />
-              <text x={labelW - 8} y={rowH / 2 + 4} textAnchor="end" className="viz-label">{r.key.length > 26 ? `${r.key.slice(0, 25)}…` : r.key}</text>
-              {r.values.map((v, k) => {
-                const y = (rowH - names.length * (bh + 2)) / 2 + k * (bh + 2);
-                const x0 = x(Math.min(0, v)), x1 = x(Math.max(0, v));
-                return <rect key={k} x={x0} y={y} width={Math.max(1, x1 - x0)} height={bh} rx={3} fill={color(k)} />;
-              })}
-              {names.length === 1 && <text x={x(Math.max(0, r.values[0] ?? 0)) + 6} y={rowH / 2 + 4} className="viz-value">{format(r.values[0] ?? 0)}</text>}
-            </g>
-          ))}
+          {rows.map((r, i) => {
+            const lbl = r.key.length > maxChars ? `${r.key.slice(0, maxChars - 1)}…` : r.key;
+            return (
+              <g key={r.key} transform={`translate(0 ${i * rowH})`} onMouseMove={(e) => move(e, i)}>
+                <title>{r.key}</title>
+                <rect x={0} y={0} width={W} height={rowH} fill="transparent" />
+                <text x={4} y={rowH / 2 + 4} textAnchor="start" className="viz-label">{lbl}</text>
+                {r.values.map((v, k) => {
+                  const y = (rowH - names.length * (bh + 2)) / 2 + k * (bh + 2);
+                  const x0 = x(Math.min(0, v)), x1 = x(Math.max(0, v));
+                  return <rect key={k} x={x0} y={y} width={Math.max(1, x1 - x0)} height={bh} rx={3} fill={color(k)} />;
+                })}
+                {names.length === 1 && <text x={x(Math.max(0, r.values[0] ?? 0)) + 6} y={rowH / 2 + 4} className="viz-value">{format(r.values[0] ?? 0)}</text>}
+              </g>
+            );
+          })}
         </svg>
         {tooltip}
       </div>

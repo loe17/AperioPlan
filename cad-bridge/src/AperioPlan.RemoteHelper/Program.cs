@@ -1,11 +1,12 @@
 // AperioPlan Fernsteuerung – kleines Hilfsprogramm für Windows.
 // Es läuft unten rechts im Infobereich, verbindet sich mit AperioPlan und führt Maus- und Tastatureingaben
-// eines Kollegen aus – aber nur, nachdem Sie im Videoanruf ausdrücklich auf „Erlauben“ geklickt haben.
-// Ein Klick auf „Steuerung beenden“ (hier, im Anruf oder per Strg+Alt+Pause) beendet die Fernsteuerung sofort.
+// eines Kollegen aus – aber erst nach ausdrücklicher lokaler Bestätigung am Windows-Arbeitsplatz.
+// Ein Klick auf das Banner „Steuerung beenden“ (oder per Strg+Alt+Pause) beendet die Fernsteuerung sofort.
 using System;
 using System.Drawing;
 using System.IO;
 using System.Net.WebSockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -26,6 +27,55 @@ internal static class Program
     }
 }
 
+internal static class LocalDpapi
+{
+    private const string Prefix = "dpapi:";
+    [StructLayout(LayoutKind.Sequential)] private struct DATA_BLOB { public int cbData; public IntPtr pbData; }
+    [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)] private static extern bool CryptProtectData(ref DATA_BLOB pIn, string desc, IntPtr ent, IntPtr res, IntPtr prompt, int flags, out DATA_BLOB pOut);
+    [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)] private static extern bool CryptUnprotectData(ref DATA_BLOB pIn, IntPtr desc, IntPtr ent, IntPtr res, IntPtr prompt, int flags, out DATA_BLOB pOut);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr LocalFree(IntPtr hMem);
+
+    public static string Protect(string plain)
+    {
+        if (string.IsNullOrEmpty(plain)) return "";
+        var raw = Encoding.UTF8.GetBytes(plain);
+        var inp = new DATA_BLOB { cbData = raw.Length, pbData = Marshal.AllocHGlobal(raw.Length) };
+        try
+        {
+            Marshal.Copy(raw, 0, inp.pbData, raw.Length);
+            if (!CryptProtectData(ref inp, null, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, out var outp)) return plain;
+            try
+            {
+                var res = new byte[outp.cbData];
+                Marshal.Copy(outp.pbData, res, 0, outp.cbData);
+                return Prefix + Convert.ToBase64String(res);
+            }
+            finally { if (outp.pbData != IntPtr.Zero) LocalFree(outp.pbData); }
+        }
+        finally { if (inp.pbData != IntPtr.Zero) Marshal.FreeHGlobal(inp.pbData); }
+    }
+
+    public static string Unprotect(string stored)
+    {
+        if (string.IsNullOrEmpty(stored) || !stored.StartsWith(Prefix, StringComparison.Ordinal)) return stored ?? "";
+        var raw = Convert.FromBase64String(stored[Prefix.Length..]);
+        var inp = new DATA_BLOB { cbData = raw.Length, pbData = Marshal.AllocHGlobal(raw.Length) };
+        try
+        {
+            Marshal.Copy(raw, 0, inp.pbData, raw.Length);
+            if (!CryptUnprotectData(ref inp, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, out var outp)) return "";
+            try
+            {
+                var res = new byte[outp.cbData];
+                Marshal.Copy(outp.pbData, res, 0, outp.cbData);
+                return Encoding.UTF8.GetString(res);
+            }
+            finally { if (outp.pbData != IntPtr.Zero) LocalFree(outp.pbData); }
+        }
+        finally { if (inp.pbData != IntPtr.Zero) Marshal.FreeHGlobal(inp.pbData); }
+    }
+}
+
 internal sealed class Settings
 {
     public string Server { get; set; } = "";
@@ -36,27 +86,37 @@ internal sealed class Settings
 
     public static Settings Load()
     {
-        try { return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings(); }
+        try
+        {
+            var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new Settings();
+            s.Token = LocalDpapi.Unprotect(s.Token);
+            return s;
+        }
         catch { return new Settings(); }
     }
 
     public void Save()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(this));
+        var copy = new Settings { Server = Server, Token = LocalDpapi.Protect(Token), Screen = Screen };
+        File.WriteAllText(FilePath, JsonSerializer.Serialize(copy));
     }
 }
 
 internal sealed class TrayApp : ApplicationContext
 {
+    private const int MaxMessageBytes = 64 * 1024;
     private readonly NotifyIcon _icon = new();
     private readonly Settings _settings = Settings.Load();
     private readonly SynchronizationContext _ui;
     private readonly ToolStripMenuItem _status = new("Nicht verbunden") { Enabled = false };
     private readonly ToolStripMenuItem _stop = new("Steuerung beenden") { Enabled = false };
+    private readonly SemaphoreSlim _sendLock = new(1, 1);
     private CancellationTokenSource _cts = new();
     private ClientWebSocket _ws;
-    private string _controller;
+    private volatile string _controller;
+    private volatile bool _askingConsent;
+    private BannerForm _banner;
     private readonly HotkeyWindow _hotkey;
 
     public TrayApp()
@@ -78,7 +138,7 @@ internal sealed class TrayApp : ApplicationContext
         }
         menu.Items.Add(screens);
         menu.Items.Add("Verbindung einrichten …", null, (_, _) => Configure());
-        menu.Items.Add("Beenden", null, (_, _) => { _cts.Cancel(); _icon.Visible = false; Application.Exit(); });
+        menu.Items.Add("Beenden", null, (_, _) => { _cts.Cancel(); StopControl(true); _icon.Visible = false; Application.Exit(); });
         _icon.ContextMenuStrip = menu;
         _icon.Icon = SystemIcons.Application;
         _icon.Text = "AperioPlan Fernsteuerung";
@@ -108,30 +168,45 @@ internal sealed class TrayApp : ApplicationContext
     {
         while (!ct.IsCancellationRequested)
         {
+            ClientWebSocket ws = null;
             try
             {
-                _ws = new ClientWebSocket();
-                _ws.Options.SetRequestHeader("Authorization", "Bearer " + _settings.Token.Trim());
                 var baseUrl = _settings.Server.Trim().TrimEnd('/');
-                var wsUrl = baseUrl.Replace("https://", "wss://").Replace("http://", "ws://") + "/api/ws?client=remote-helper";
+                if (!baseUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    SetStatus("Nur verschlüsselte https://-Verbindungen erlaubt");
+                    try { await Task.Delay(10000, ct); } catch { break; }
+                    continue;
+                }
+                ws = new ClientWebSocket();
+                _ws = ws;
+                ws.Options.SetRequestHeader("Authorization", "Bearer " + _settings.Token.Trim());
+                var wsUrl = "wss://" + baseUrl[8..] + "/api/ws?client=remote-helper";
                 SetStatus("Verbinde …");
-                await _ws.ConnectAsync(new Uri(wsUrl), ct);
+                await ws.ConnectAsync(new Uri(wsUrl), ct);
                 SetStatus("Bereit – wartet auf Freigabe im Anruf");
                 using var ping = new System.Threading.Timer(_ => _ = Send(new { type = "ping" }), null, 25000, 25000);
-                var buf = new byte[64 * 1024];
-                var sb = new StringBuilder();
-                while (_ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+                var buf = new byte[16 * 1024];
+                using var ms = new MemoryStream();
+                while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
                 {
-                    var r = await _ws.ReceiveAsync(buf, ct);
+                    var r = await ws.ReceiveAsync(buf, ct);
                     if (r.MessageType == WebSocketMessageType.Close) break;
-                    sb.Append(Encoding.UTF8.GetString(buf, 0, r.Count));
+                    if (ms.Length + r.Count > MaxMessageBytes) { ms.SetLength(0); break; }
+                    ms.Write(buf, 0, r.Count);
                     if (!r.EndOfMessage) continue;
-                    Handle(sb.ToString());
-                    sb.Clear();
+                    var text = Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+                    ms.SetLength(0);
+                    Handle(text);
                 }
             }
             catch (OperationCanceledException) { break; }
             catch (Exception e) { SetStatus("Keine Verbindung: " + e.Message); }
+            finally
+            {
+                if (ReferenceEquals(_ws, ws)) _ws = null;
+                try { ws?.Dispose(); } catch { }
+            }
             StopControl(false);
             try { await Task.Delay(5000, ct); } catch { break; }
         }
@@ -139,8 +214,16 @@ internal sealed class TrayApp : ApplicationContext
 
     private async Task Send(object o)
     {
-        try { if (_ws?.State == WebSocketState.Open) await _ws.SendAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(o)), WebSocketMessageType.Text, true, CancellationToken.None); }
+        var ws = _ws;
+        if (ws == null || ws.State != WebSocketState.Open) return;
+        await _sendLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (ws.State == WebSocketState.Open)
+                await ws.SendAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(o)), WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
+        }
         catch { /* nächster Versuch */ }
+        finally { _sendLock.Release(); }
     }
 
     private void Handle(string json)
@@ -151,9 +234,9 @@ internal sealed class TrayApp : ApplicationContext
         switch (ev)
         {
             case "remote.start":
-                _controller = data.TryGetProperty("controller", out var c) ? c.GetString() : "?";
-                _ui.Post(_ => { _stop.Enabled = true; _icon.ShowBalloonTip(4000, "AperioPlan", "Ein Kollege steuert jetzt Ihren Bildschirm. Beenden: Strg+Alt+Pause oder Rechtsklick auf dieses Symbol.", ToolTipIcon.Warning); }, null);
-                SetStatus("Wird ferngesteuert");
+                var ctrlId = data.TryGetProperty("controller", out var c) ? c.GetString() : "?";
+                var ctrlName = data.TryGetProperty("controllerName", out var cn) ? cn.GetString() : ctrlId;
+                RequestLocalConsent(ctrlId ?? "?", ctrlName ?? "Ein Kollege");
                 break;
             case "remote.stop":
                 StopControl(false);
@@ -165,20 +248,88 @@ internal sealed class TrayApp : ApplicationContext
         }
     }
 
+    private void RequestLocalConsent(string controllerId, string controllerName)
+    {
+        if (_askingConsent) return;
+        _askingConsent = true;
+        _ui.Post(_ =>
+        {
+            try
+            {
+                var answer = MessageBox.Show(
+                    $"{controllerName} möchte Ihren Bildschirm über AperioPlan fernsteuern.\n\nZugriff auf Maus und Tastatur jetzt lokal erlauben?\n(Beenden jederzeit über das Banner oder Strg+Alt+Pause)",
+                    "AperioPlan Fernsteuerung bestätigen",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2,
+                    MessageBoxOptions.DefaultDesktopOnly);
+                if (answer == DialogResult.Yes)
+                {
+                    _controller = controllerId;
+                    _stop.Enabled = true;
+                    SetStatus("Wird ferngesteuert von " + controllerName);
+                    ShowBanner(controllerName);
+                }
+                else
+                {
+                    _controller = null;
+                    _ = Send(new { type = "remote-stop-helper" });
+                }
+            }
+            finally { _askingConsent = false; }
+        }, null);
+    }
+
+    private void ShowBanner(string controllerName)
+    {
+        HideBanner();
+        var screen = Screen.AllScreens[Math.Clamp(_settings.Screen, 0, Screen.AllScreens.Length - 1)];
+        _banner = new BannerForm(controllerName, screen.WorkingArea, () => StopControl(true));
+        _banner.Show();
+    }
+
+    private void HideBanner()
+    {
+        if (_banner == null) return;
+        try { _banner.Close(); _banner.Dispose(); } catch { }
+        _banner = null;
+    }
+
     private void StopControl(bool tellServer)
     {
-        if (_controller == null) return;
+        var had = _controller != null;
         _controller = null;
         Input.ReleaseAll();
-        _ui.Post(_ => _stop.Enabled = false, null);
+        _ui.Post(_ => { _stop.Enabled = false; HideBanner(); }, null);
         SetStatus("Bereit – wartet auf Freigabe im Anruf");
-        if (tellServer) _ = Send(new { type = "remote-stop-helper" });
+        if (tellServer && had) _ = Send(new { type = "remote-stop-helper" });
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _icon.Dispose(); _hotkey.Dispose(); }
+        if (disposing) { HideBanner(); _icon.Dispose(); _hotkey.Dispose(); _sendLock.Dispose(); }
         base.Dispose(disposing);
+    }
+}
+
+/// <summary>Dauerhaft sichtbares Warnbanner am oberen Bildschirmrand während aktiver Fernsteuerung</summary>
+internal sealed class BannerForm : Form
+{
+    public BannerForm(string controllerName, Rectangle area, Action onStop)
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        TopMost = true;
+        ShowInTaskbar = false;
+        BackColor = Color.FromArgb(185, 28, 28);
+        ForeColor = Color.White;
+        Width = 460;
+        Height = 36;
+        StartPosition = FormStartPosition.Manual;
+        Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + 6);
+        var label = new Label { Text = $"Fernsteuerung aktiv: {controllerName} (Strg+Alt+Pause)", AutoSize = false, Left = 12, Top = 8, Width = 330, Height = 20, ForeColor = Color.White, Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+        var btn = new Button { Text = "Beenden", Left = 352, Top = 5, Width = 96, Height = 26, BackColor = Color.White, ForeColor = Color.FromArgb(185, 28, 28), FlatStyle = FlatStyle.Flat };
+        btn.Click += (_, _) => onStop();
+        Controls.AddRange(new Control[] { label, btn });
     }
 }
 
@@ -206,13 +357,23 @@ internal sealed class SetupForm : Form
     {
         Text = "AperioPlan Fernsteuerung einrichten";
         Width = 520; Height = 300; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
-        var info = new Label { Left = 16, Top = 12, Width = 470, Height = 54, Text = "Adresse von AperioPlan und ein persönlicher Zugangsschlüssel.\nDen Schlüssel erstellen Sie in AperioPlan unter Einstellungen → API-Schlüssel (beginnt mit ap_)." };
+        var info = new Label { Left = 16, Top = 12, Width = 470, Height = 54, Text = "HTTPS-Adresse von AperioPlan und ein persönlicher Zugangsschlüssel.\nDen Schlüssel erstellen Sie in AperioPlan unter Einstellungen → API-Schlüssel (beginnt mit ap_)." };
         var l1 = new Label { Left = 16, Top = 74, Width = 470, Text = "Adresse (z. B. https://aperioplan.firma.local)" };
         var server = new TextBox { Left = 16, Top = 96, Width = 470, Text = s.Server };
         var l2 = new Label { Left = 16, Top = 128, Width = 470, Text = "Zugangsschlüssel" };
         var token = new TextBox { Left = 16, Top = 150, Width = 470, Text = s.Token, UseSystemPasswordChar = true };
         var ok = new Button { Text = "Speichern und verbinden", Left = 286, Top = 200, Width = 200, DialogResult = DialogResult.OK };
-        ok.Click += (_, _) => { s.Server = server.Text.Trim(); s.Token = token.Text.Trim(); };
+        ok.Click += (_, _) =>
+        {
+            var srv = server.Text.Trim();
+            if (!srv.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show("Bitte eine verschlüsselte https://-Adresse eingeben.", "AperioPlan", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                DialogResult = DialogResult.None;
+                return;
+            }
+            s.Server = srv; s.Token = token.Text.Trim();
+        };
         Controls.AddRange(new Control[] { info, l1, server, l2, token, ok });
         AcceptButton = ok;
     }

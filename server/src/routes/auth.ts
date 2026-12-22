@@ -7,6 +7,7 @@ import { verifyTotp } from '../lib/totp';
 import { openSecret } from '../services/secrets';
 import { badRequest, unauthorized } from '../lib/errors';
 import { ldapAuthenticate } from '../lib/ldap';
+import { finishOidcCallback, startOidcLogin } from '../services/oidc';
 import { audit } from '../services/audit';
 
 export const PASSWORD_RULES = 'Mindestens 8 Zeichen, nicht "admin"';
@@ -125,5 +126,61 @@ export default async function authRoutes(app: FastifyInstance, ctx: AppContext) 
     await sql`delete from sessions where user_id = ${u.id} and id <> ${current ? sha256(current) : ''}`;
     await audit(sql, u, { action: 'auth.password_change', entityType: 'user', entityId: u.id, summary: 'Passwort geändert' });
     return { ok: true };
+  });
+
+  /** OpenID Connect (OIDC) Single Sign-On */
+  const oidcRedirectUri = () => `${ctx.config.publicUrl.replace(/\/+$/, '')}/api/auth/oidc/callback`;
+
+  app.get('/auth/oidc/start', async (_req, reply) => {
+    const s = await ctx.settings.get('oidc');
+    const url = await startOidcLogin(s, oidcRedirectUri(), ctx.config.allowPrivateOutbound);
+    return reply.redirect(url);
+  });
+
+  app.get('/auth/oidc/callback', async (req, reply) => {
+    const q = req.query as { code?: string; state?: string; error?: string; error_description?: string };
+    const fail = (msg: string) => reply.redirect(`/?oidc_error=${encodeURIComponent(msg)}`);
+    if (q.error) return fail(q.error_description || q.error);
+    if (!q.code || !q.state) return fail('OIDC-Antwort unvollständig');
+    try {
+      const s = await ctx.settings.get('oidc');
+      const id = await finishOidcCallback(s, oidcRedirectUri(), q.code, q.state, ctx.config.allowPrivateOutbound);
+      const role = s.adminGroup && id.groups.includes(s.adminGroup) ? 'admin'
+        : s.teamleadGroup && id.groups.includes(s.teamleadGroup) ? 'teamlead' : null;
+      let [user] = await sql<{ id: string; active: boolean }[]>`
+        select id, active from users where oidc_sub = ${id.sub} and deleted_at is null`;
+      if (!user && id.email) {
+        [user] = await sql<{ id: string; active: boolean }[]>`
+          select id, active from users where lower(email) = lower(${id.email}) and deleted_at is null limit 1`;
+      }
+      if (!user) {
+        [user] = await sql<{ id: string; active: boolean }[]>`
+          select id, active from users where lower(username) = lower(${id.username}) and deleted_at is null limit 1`;
+      }
+      let userId: string;
+      if (user) {
+        if (!user.active) return fail('Benutzerkonto ist deaktiviert');
+        await sql`update users set oidc_sub = coalesce(oidc_sub, ${id.sub}),
+          display_name = coalesce(nullif(${id.displayName}, ''), display_name),
+          email = coalesce(${id.email}, email),
+          role = coalesce(${role}, role), updated_at = now() where id = ${user.id}`;
+        userId = user.id;
+      } else {
+        if (!s.autoCreate) return fail('Für diesen Benutzer existiert noch kein Konto in AperioPlan');
+        const [created] = await sql<{ id: string }[]>`
+          insert into users (username, display_name, email, auth_source, oidc_sub, role)
+          values (${id.username}, ${id.displayName}, ${id.email}, 'ldap', ${id.sub}, ${role ?? 'member'})
+          returning id`;
+        userId = created!.id;
+      }
+      const token = await createSession(sql, userId, req);
+      setSessionCookie(reply, token);
+      const [u] = await sql<AuthUser[]>`select id, username, display_name as "displayName", role from users where id = ${userId}`;
+      await audit(sql, u!, { action: 'auth.login', entityType: 'user', entityId: userId, summary: 'Anmeldung (OIDC SSO)' });
+      return reply.redirect('/');
+    } catch (e) {
+      req.log.warn(e, 'OIDC-Anmeldung fehlgeschlagen');
+      return fail((e as Error).message || 'OIDC-Anmeldung fehlgeschlagen');
+    }
   });
 }

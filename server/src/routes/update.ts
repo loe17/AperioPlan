@@ -1,15 +1,15 @@
 /**
- * Aktualisierung per Klick (Kapitel 4): neue Version auf GitHub prüfen und den Updater-Dienst anstoßen.
+ * Aktualisierung per Klick: neue Version auf GitHub prüfen und den Updater-Dienst anstoßen.
  * Der Updater (deploy/updater.sh) baut nur das Programm neu – Daten, Dateien und Einstellungen bleiben erhalten.
  */
 import type { FastifyInstance } from 'fastify';
-import { readFile, writeFile } from 'node:fs/promises';
+import { access, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { APP_VERSION } from '@aperio/shared';
 import type { AppContext } from '../context';
 import { z, parse } from '../lib/validate';
 import { requireRole } from '../lib/auth';
-import { badRequest } from '../lib/errors';
+import { badRequest, conflict } from '../lib/errors';
 import { audit } from '../services/audit';
 import { runBackup } from '../services/backup';
 
@@ -23,10 +23,11 @@ const LEGACY = new Set(['1.0.0', '1.1.0']);
 /** Ab dieser Version sind alle Datenbank-Änderungen nur noch Ergänzungen – ältere Stände lassen sich gefahrlos installieren */
 export const MIN_INSTALLABLE = '0.2.0';
 
-/** Prüft ein Wechselziel: ist es älter als die laufende Version, und ist es überhaupt erlaubt? */
+/** Prüft ein Wechselziel: nur 'main' oder semantische Versionen (vX.Y.Z), ältere Stände nur mit Bestätigung. */
 export function checkTarget(ref: string, current: string, confirmOlder: boolean): { older: boolean } {
+  if (ref === 'main') return { older: false };
+  if (!/^v?\d+\.\d+\.\d+$/.test(ref)) throw badRequest('Ungültige Versionsangabe (erlaubt: Release-Tag vX.Y.Z oder main).');
   const target = ref.replace(/^v/, '');
-  if (!/^\d+\.\d+\.\d+$/.test(target)) return { older: false }; // Zweig, z. B. main
   if (LEGACY.has(target)) throw badRequest('Die frühen Testfassungen 1.0 und 1.1 lassen sich nicht installieren.');
   const older = cmp(target, current) < 0;
   if (older && cmp(target, MIN_INSTALLABLE) < 0) throw badRequest(`Versionen vor ${MIN_INSTALLABLE} lassen sich nicht installieren.`);
@@ -61,8 +62,12 @@ async function listVersions(repo: string): Promise<{ versions: Version[]; source
 }
 
 export default async function updateRoutes(app: FastifyInstance, ctx: AppContext) {
+  let updateInProgress = false;
+  const isOffline = async () => ctx.config.offlineMode || Boolean((await ctx.settings.get('system').catch(() => null))?.offlineMode);
+
   app.get('/system/update/check', async (req) => {
     requireRole(req, 'admin');
+    if (await isOffline()) return { current: APP_VERSION, latest: null, updateAvailable: false, error: 'Offline-Modus aktiv – keine automatische Online-Prüfung.' };
     try {
       const { versions, source } = await listVersions(ctx.config.updateRepo);
       const latest = versions.find((v) => !v.prerelease) ?? versions[0];
@@ -77,6 +82,11 @@ export default async function updateRoutes(app: FastifyInstance, ctx: AppContext
   /** Alle installierbaren Versionen – auch ältere – mit Kennzeichnung neuer/aktuell/älter */
   app.get('/system/update/versions', async (req) => {
     requireRole(req, 'admin');
+    if (await isOffline()) {
+      const history = await ctx.sql<{ at: Date; summary: string; user: string | null }[]>`select at, summary, user_name as user
+        from audit_log where action = 'system.update' order by at desc limit 20`;
+      return { current: APP_VERSION, versions: [], history, error: 'Offline-Modus aktiv – Online-Abruf deaktiviert.' };
+    }
     try {
       const { versions, source } = await listVersions(ctx.config.updateRepo);
       const history = await ctx.sql<{ at: Date; summary: string; user: string | null }[]>`select at, summary, user_name as user
@@ -90,15 +100,28 @@ export default async function updateRoutes(app: FastifyInstance, ctx: AppContext
 
   app.post('/system/update', async (req) => {
     const u = requireRole(req, 'admin');
-    const b = parse(z.object({ ref: z.string().regex(/^[\w.\-/]+$/).default('main'), backupFirst: z.boolean().default(true), confirmOlder: z.boolean().default(false) }), req.body ?? {});
+    if (await isOffline()) throw badRequest('Im Offline-Modus sind Online-Aktualisierungen deaktiviert.');
+    const b = parse(z.object({ ref: z.string().regex(/^(main|v?\d+\.\d+\.\d+)$/).default('main'), backupFirst: z.boolean().default(true), confirmOlder: z.boolean().default(false) }), req.body ?? {});
     const trigger = ctx.config.updateTriggerFile;
     if (!trigger) throw badRequest('Der Updater-Dienst ist nicht eingerichtet (nur bei Docker-Installation verfügbar)');
     const { older } = checkTarget(b.ref, APP_VERSION, b.confirmOlder);
-    // Vor dem Wechsel auf eine ältere Version immer sichern – auch wenn das Häkchen fehlt
-    if (b.backupFirst || older) await runBackup(ctx, { reason: `vor ${older ? 'Wechsel zurück' : 'Aktualisierung'} auf ${b.ref}` });
-    await writeFile(trigger, b.ref);
-    await audit(ctx.sql, u, { action: 'system.update', entityType: 'system', summary: `${older ? 'Wechsel auf ältere Version' : 'Aktualisierung auf'} ${b.ref} angestoßen (vorher ${APP_VERSION})` });
-    return { ok: true, older };
+    if (updateInProgress) throw conflict('Eine Aktualisierung läuft bereits.');
+    const alreadyPending = await access(trigger).then(() => true).catch(() => false);
+    if (alreadyPending) throw conflict('Eine Aktualisierungsanfrage liegt bereits vor.');
+    const status = await readFile(join(dirname(trigger), 'status.json'), 'utf8').then(JSON.parse).catch(() => null);
+    if (status?.status === 'running' && status.at && Date.now() - Date.parse(status.at) < 15 * 60_000) {
+      throw conflict('Der Updater arbeitet aktuell bereits an einer Aktualisierung.');
+    }
+    updateInProgress = true;
+    try {
+      // Vor dem Wechsel auf eine ältere Version immer sichern – auch wenn das Häkchen fehlt
+      if (b.backupFirst || older) await runBackup(ctx, { reason: `vor ${older ? 'Wechsel zurück' : 'Aktualisierung'} auf ${b.ref}` });
+      await writeFile(trigger, b.ref);
+      await audit(ctx.sql, u, { action: 'system.update', entityType: 'system', summary: `${older ? 'Wechsel auf ältere Version' : 'Aktualisierung auf'} ${b.ref} angestoßen (vorher ${APP_VERSION})` });
+      return { ok: true, older };
+    } finally {
+      updateInProgress = false;
+    }
   });
 
   app.get('/system/update/status', async (req) => {

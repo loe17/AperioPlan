@@ -1,8 +1,9 @@
 {
   "id": "beispiel",
   "name": "Beispiel: Aufgaben-Statistik",
-  "version": "1.0.0",
-  "description": "Zeigt, wie ein Plugin einen eigenen Projekt-Reiter ergänzt und die REST-API nutzt.",
+  "version": "1.1.0",
+  "description": "Zeigt, wie ein Plugin einen eigenen Projekt-Reiter ergänzt und die Sandbox-SDK-Bridge nutzt.",
   "author": "AperioPlan",
+  "permissions": ["projects:read", "tasks:read"],
   "projectTab": { "label": "Statistik", "icon": "chart-up", "entry": "index.html" }
 }

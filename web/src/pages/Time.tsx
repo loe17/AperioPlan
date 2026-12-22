@@ -8,6 +8,7 @@ import { useSession } from '../session';
 import { useT } from '../i18n';
 import { fmtDate, fmtDateTime, fmtDuration, fmtHours, fmtTime, isoDate } from '../lib/format';
 import { Avatar, Empty, Field, Modal, REQUEST_META, StatusPill, Tabs, useAction } from '../components/ui';
+import { usePrompt } from '../components/PromptModal';
 import { Icon } from '../components/Icon';
 
 interface Entry { id: string; userId: string; userName: string; projectId: string | null; projectNumber: string | null; projectName: string | null; taskId: string | null; taskNumber: number | null; taskTitle: string | null; startedAt: string; endedAt: string | null; note: string; source: string; hours: number; autoClosed?: boolean }
@@ -18,7 +19,7 @@ export function ClockWidget({ compact, defaultProjectId }: { compact?: boolean; 
   const act = useAction();
   const { me } = useSession();
   const { data, reload } = useApi<{ running: Entry | null; todayHours: number; weekHours: number }>('/time/current');
-  const { data: projects } = useApi<any[]>('/projects');
+  const { data: projects } = useApi<any[]>(compact ? null : '/projects');
   const [projectId, setProjectId] = useState(defaultProjectId ?? '');
   const [, tick] = useState(0);
   useInterval(() => tick((x) => x + 1), data?.running ? 1000 : null);
@@ -264,8 +265,14 @@ function CorrectionTable({ rows, onDecide }: { rows: any[]; onDecide?: (r: any, 
 
 function Review({ rows }: { rows: any[] }) {
   const act = useAction();
+  const ask = usePrompt();
   return <CorrectionTable rows={rows} onDecide={async (r, approve) => {
-    const note = approve ? '' : prompt('Begründung der Ablehnung (optional)') ?? '';
+    let note = '';
+    if (!approve) {
+      const res = await ask({ title: 'Korrekturanfrage ablehnen', label: 'Begründung der Ablehnung (optional)', confirmLabel: 'Ablehnen', danger: true });
+      if (res === null) return;
+      note = res;
+    }
     await act(() => post(`/time/corrections/${r.id}/decide`, { approve, note }), approve ? 'Genehmigt' : 'Abgelehnt');
     invalidate('/time');
   }} />;

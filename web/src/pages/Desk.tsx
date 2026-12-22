@@ -7,7 +7,9 @@ import { useCrumbs } from '../components/Layout';
 import { useCan, useMe } from '../session';
 import { useT } from '../i18n';
 import { Empty, Modal, Pill, useAction } from '../components/ui';
-import { fmtDate, fmtTime } from '../lib/format';
+import { fmtDate, fmtTime, isoWeek } from '../lib/format';
+import { ErrorBoundary } from '../components/ErrorBoundary';
+import { safeHref } from '../lib/sanitize';
 import { ClockWidget } from './Time';
 import { ProjectCards, type ProjectRow } from './Projects';
 import type { Task } from '../components/TaskPanel';
@@ -95,7 +97,9 @@ export function DeskPage() {
                   <button className="btn ghost sm" title="Entfernen" onClick={() => remove(w.id)}><Icon name="x" /></button>
                 </div>
               )}
-              <Widget w={w} edit={edit} weatherLocation={data?.weatherLocation} onConfig={(config) => update(w.id, { config })} />
+              <ErrorBoundary compact label={c.label}>
+                <Widget w={w} edit={edit} weatherLocation={data?.weatherLocation} onConfig={(config) => update(w.id, { config })} />
+              </ErrorBoundary>
             </div>
           );
         })}
@@ -184,14 +188,6 @@ function ClockTile({ w, edit, onConfig }: { w: DashboardWidget; edit: boolean; o
       )}
     </div>
   );
-}
-
-function isoWeek(d: Date) {
-  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
-  const day = t.getUTCDay() || 7;
-  t.setUTCDate(t.getUTCDate() + 4 - day);
-  const y = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
-  return Math.ceil(((t.getTime() - y.getTime()) / 86400000 + 1) / 7);
 }
 
 function WeatherTile({ initial }: { initial: { name: string; latitude: number; longitude: number } | null }) {
@@ -331,12 +327,15 @@ function LinksTile({ w, edit, onConfig }: { w: DashboardWidget; edit: boolean; o
   const [url, setUrl] = useState('');
   return (
     <Tile title="Schnellzugriff" icon="link">
-      {links.map((l, i) => (
-        <div key={i} className="dash-row">
-          <a className="grow" href={l.url} target={l.url.startsWith('/') ? undefined : '_blank'} rel="noreferrer"><Icon name="arrow-right" /> {l.label}</a>
-          {edit && <button className="btn ghost sm" onClick={() => onConfig({ ...w.config, links: links.filter((_, j) => j !== i) })}><Icon name="x" /></button>}
-        </div>
-      ))}
+      {links.map((l, i) => {
+        const href = safeHref(l.url);
+        return (
+          <div key={i} className="dash-row">
+            {href ? <a className="grow" href={href} target={href.startsWith('/') ? undefined : '_blank'} rel="noreferrer"><Icon name="arrow-right" /> {l.label}</a> : <span className="grow muted">{l.label}</span>}
+            {edit && <button className="btn ghost sm" onClick={() => onConfig({ ...w.config, links: links.filter((_, j) => j !== i) })}><Icon name="x" /></button>}
+          </div>
+        );
+      })}
       {!links.length && !edit && <div className="small muted">Unter „Startseite anpassen“ eigene Links anlegen.</div>}
       {edit && (
         <div className="row wrap" style={{ gap: 4, marginTop: 6 }}>

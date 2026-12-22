@@ -7,11 +7,12 @@ import { realtime } from '../lib/realtime';
 import { useSession } from '../session';
 import { fmtDate, fmtEuro2, isoDate } from '../lib/format';
 import { Confirm, Empty, Field, Modal, Pill, SlideOver, Tabs, useAction, useToast } from '../components/ui';
+import { usePrompt } from '../components/PromptModal';
 import { Icon } from '../components/Icon';
 import { UserPicker } from '../components/UserPicker';
 import { CustomerPicker } from '../modules/CrmShared';
 import { InvoicePanel } from '../modules/Invoices';
-import { useAdminSettings } from './Settings';
+import { useAdminSettings } from '../lib/hooks';
 import { ProjectSelect } from '../modules/Pickers';
 import { ProjectGroups, TabHead, useGrouping, type TabProps } from '../modules/ProjectApps';
 
@@ -172,6 +173,7 @@ function BillPanel({ id, onClose, onChanged }: { id: string; onClose: () => void
   const { data: settings } = useApi<any>('/finance/settings');
   const { me } = useSession();
   const act = useAction();
+  const ask = usePrompt();
   const [f, setF] = useState<any>(null);
   const [pay, setPay] = useState(false);
   const [remove, setRemove] = useState(false);
@@ -228,7 +230,7 @@ function BillPanel({ id, onClose, onChanged }: { id: string; onClose: () => void
             {(b.status === 'draft' || b.status === 'rejected') && <button className="btn primary" onClick={async () => { if (await save() && await act(() => post(`/finance/bills/${id}/submit`, {}), 'Eingereicht')) changed(); }}>Prüfen und einreichen</button>}
             {b.status === 'approval' && approver && <>
               <button className="btn primary" onClick={async () => { if (await act(() => post(`/finance/bills/${id}/approve`, { approve: true }), 'Freigegeben')) changed(); }}><Icon name="check" /> Freigeben</button>
-              <button className="btn danger" onClick={async () => { const note = window.prompt('Grund der Ablehnung') ?? ''; if (await act(() => post(`/finance/bills/${id}/approve`, { approve: false, note }), 'Abgelehnt')) changed(); }}>Ablehnen</button>
+              <button className="btn danger" onClick={async () => { const note = await ask({ title: 'Eingangsrechnung ablehnen', label: 'Grund der Ablehnung', confirmLabel: 'Ablehnen', danger: true }); if (note === null) return; if (await act(() => post(`/finance/bills/${id}/approve`, { approve: false, note }), 'Abgelehnt')) changed(); }}>Ablehnen</button>
             </>}
             {['approved', 'partial'].includes(b.status) && <button className="btn" onClick={() => setPay(true)}><Icon name="euro" /> Als bezahlt erfassen</button>}
             {['approved', 'approval'].includes(b.status) && b.paidAmount === 0 && <button className="btn ghost" onClick={async () => { if (await act(() => post(`/finance/bills/${id}/reopen`, {}), 'Zurückgenommen')) changed(); }}>Freigabe zurücknehmen</button>}

@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { APP_VERSION, APPS } from '@aperio/shared';
+import { APP_CATEGORIES, APP_VERSION, APPS, type AppCategory } from '@aperio/shared';
 import { MeetingLobbyNotice } from '../modules/MeetingLobby';
 import { PhoneProvider } from '../modules/Phone';
 import { useCan, useSession } from '../session';
@@ -15,6 +15,8 @@ import { ChangelogDialog } from './ChangelogDialog';
 import { IncomingCalls, useChannels } from '../modules/ChatView';
 import { EntityIcon, Icon } from './Icon';
 import { HeaderClock } from './HeaderClock';
+
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 
 // ---------------------------------------------------------------- Brotkrumen
 export interface Crumb { label: string; to?: string }
@@ -35,7 +37,7 @@ function NavItem({ to, ico, label, count, end, star, drag }: { to: string; ico: 
       onDragOver={drag ? (e) => { e.preventDefault(); drag.onOver(); } : undefined} onDragEnd={drag?.onEnd}>
       <span className="ico"><EntityIcon value={ico} /></span><span className="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
       {count ? <span className="count">{count}</span> : null}
-      {star && <button className={`nav-star ${star.on ? 'on' : ''}`} title={star.on ? 'Aus den Werkzeug-Favoriten entfernen' : 'Zu den Werkzeug-Favoriten'}
+      {star && <button type="button" className={`nav-star ${star.on ? 'on' : ''}`} aria-label={star.on ? 'Aus Favoriten entfernen' : 'Zu Favoriten hinzufügen'} title={star.on ? 'Aus den Werkzeug-Favoriten entfernen' : 'Zu den Werkzeug-Favoriten'}
         onClick={(e) => { e.preventDefault(); e.stopPropagation(); star.toggle(); }}><Icon name={star.on ? 'star-filled' : 'star'} size={14} /></button>}
     </NavLink>
   );
@@ -71,7 +73,9 @@ function TeamTree({ projects }: { projects: ProjectLite[] }) {
         return (
           <div key={team.id}>
             <div className={`nav-item ${location.pathname === `/teams/${team.id}` ? 'active' : ''}`}>
-              <span className={`chev ${isOpen ? 'open' : ''}`} onClick={() => setOpen({ ...open, [team.id]: !isOpen })}><Icon name="chevron-right" /></span>
+              <button type="button" className={`chev ${isOpen ? 'open' : ''}`} style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}
+                aria-expanded={Boolean(isOpen)} aria-label={`${team.name} ${isOpen ? 'zuklappen' : 'aufklappen'}`}
+                onClick={() => setOpen({ ...open, [team.id]: !isOpen })}><Icon name="chevron-right" /></button>
               <Link to={`/teams/${team.id}`} className="grow" style={{ color: 'inherit', textDecoration: 'none', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 <EntityIcon value={team.icon} fallback="team" /> {team.name}
               </Link>
@@ -96,31 +100,31 @@ function Notifications() {
   const unread = data?.filter((n) => !n.readAt).length ?? 0;
   return (
     <Dropdown trigger={(toggle) => (
-      <button className="icon-btn" onClick={toggle} title="Benachrichtigungen"><Icon name="bell" />{unread > 0 && <span className="badge-count">{unread}</span>}</button>
+      <button type="button" className="icon-btn" onClick={toggle} title="Benachrichtigungen" aria-label="Benachrichtigungen"><Icon name="bell" />{unread > 0 && <span className="badge-count">{unread}</span>}</button>
     )}>
       {(close) => (
         <div style={{ width: 360, maxHeight: 440, overflow: 'auto' }}>
           <div className="row" style={{ padding: '4px 8px 8px' }}>
             <b className="grow">{t('Benachrichtigungen')}</b>
-            {unread > 0 && <button className="btn ghost sm" onClick={async () => { await post('/notifications/read'); invalidate('/notifications'); }}>{t('Alle als gelesen markieren')}</button>}
+            {unread > 0 && <button type="button" className="btn ghost sm" onClick={async () => { await post('/notifications/read'); invalidate('/notifications'); }}>{t('Alle als gelesen markieren')}</button>}
           </div>
           {!data?.length && <div className="muted" style={{ padding: 12 }}>{t('Keine neuen Benachrichtigungen')}</div>}
           {data?.slice(0, 30).map((n) => (
-            <div key={n.id} className="item" style={{ alignItems: 'flex-start', opacity: n.readAt ? 0.6 : 1 }} onClick={async () => {
+            <button type="button" key={n.id} className="item nav-item-btn" style={{ alignItems: 'flex-start', opacity: n.readAt ? 0.6 : 1 }} onClick={async () => {
               close();
               if (!n.readAt) { await post('/notifications/read', { ids: [n.id] }); invalidate('/notifications'); }
               if (n.link) nav(n.link);
             }}>
-              <span className={`read-dot ${n.readAt ? '' : 'unread'}`} />
+              <span className={`read-dot ${n.readAt ? '' : 'unread'}`} style={{ marginTop: 6 }} />
               <div className="grow">
                 <div style={{ fontWeight: 550 }}>{n.title}</div>
                 {n.body && <div className="small muted" style={{ whiteSpace: 'pre-wrap' }}>{n.body}</div>}
                 <div className="small muted">{fmtDateTime(n.createdAt)}</div>
               </div>
-            </div>
+            </button>
           ))}
           <hr />
-          <div className="item" onClick={() => { close(); nav('/inbox'); }}>Alle anzeigen</div>
+          <button type="button" className="item nav-item-btn" onClick={() => { close(); nav('/inbox'); }}>Alle anzeigen</button>
         </div>
       )}
     </Dropdown>
@@ -133,18 +137,18 @@ function UserMenu() {
   const { me, theme, setTheme } = useSession();
   return (
     <Dropdown trigger={(toggle) => (
-      <button className="btn ghost" onClick={toggle} style={{ padding: '3px 6px' }}><Avatar id={me!.id} name={me!.displayName} /><span className="small">{me!.displayName}</span></button>
+      <button type="button" className="btn ghost" onClick={toggle} style={{ padding: '3px 6px' }}><Avatar id={me!.id} name={me!.displayName} /><span className="small">{me!.displayName}</span></button>
     )}>
       {(close) => (
         <>
           <div style={{ padding: '6px 10px' }}><b>{me!.displayName}</b><div className="small muted">{me!.username} · {me!.role}</div></div>
           <hr />
-          <div className="item" onClick={() => { close(); nav('/settings/profile'); }}><Icon name="user" /> {t('Profil')}</div>
-          <div className="item" onClick={() => setTheme('light')}><span className={`radio-dot ${theme === 'light' ? 'on' : ''}`} /><Icon name="sun" /> {t('Hellmodus')}</div>
-          <div className="item" onClick={() => setTheme('dark')}><span className={`radio-dot ${theme === 'dark' ? 'on' : ''}`} /><Icon name="moon" /> {t('Dunkelmodus')}</div>
-          <div className="item" onClick={() => setTheme('system')}><span className={`radio-dot ${theme === 'system' ? 'on' : ''}`} /><Icon name="monitor" /> {t('Wie System')}</div>
+          <button type="button" className="item nav-item-btn" onClick={() => { close(); nav('/settings/profile'); }}><Icon name="user" /> {t('Profil')}</button>
+          <button type="button" className="item nav-item-btn" onClick={() => setTheme('light')}><span className={`radio-dot ${theme === 'light' ? 'on' : ''}`} /><Icon name="sun" /> {t('Hellmodus')}</button>
+          <button type="button" className="item nav-item-btn" onClick={() => setTheme('dark')}><span className={`radio-dot ${theme === 'dark' ? 'on' : ''}`} /><Icon name="moon" /> {t('Dunkelmodus')}</button>
+          <button type="button" className="item nav-item-btn" onClick={() => setTheme('system')}><span className={`radio-dot ${theme === 'system' ? 'on' : ''}`} /><Icon name="monitor" /> {t('Wie System')}</button>
           <hr />
-          <div className="item" onClick={async () => { await post('/auth/logout'); location.href = '/'; }}><Icon name="logout" /> {t('Abmelden')}</div>
+          <button type="button" className="item nav-item-btn" onClick={async () => { await post('/auth/logout'); location.href = '/'; }}><Icon name="logout" /> {t('Abmelden')}</button>
         </>
       )}
     </Dropdown>
@@ -154,13 +158,15 @@ function UserMenu() {
 /** Anwendungen, die unter „Mein Schreibtisch“ stehen */
 const DESK_APPS = ['time', 'absences', 'notes', 'chat', 'mail'];
 const NAV_ROUTE: Record<string, string> = { calendar: '/calendar/team', resources: '/calendar/resources' };
-const NAV_LABEL: Record<string, string> = { crm: 'Kunden (CRM)', calendar: 'Teamkalender', kvp: 'KVP-Ideenbox', chat: 'Chat' };
+const NAV_LABEL: Record<string, string> = { crm: 'Kunden (CRM)', calendar: 'Teamkalender', kvp: 'KVP-Ideenbox', chat: 'Chat', payroll: 'Lohnvorbereitung' };
 
 export function Layout({ children }: { children: ReactNode }) {
   const t = useT();
   const can = useCan();
   const { me, settings, theme, setTheme } = useSession();
-  const [collapsed, setCollapsed] = useLocalState('aperio-sidebar-collapsed', false);
+  const [collapsed, setCollapsed] = useLocalState('aperio-sidebar-collapsed', typeof window !== 'undefined' && window.innerWidth < 860);
+  const [catClosed, setCatClosed] = useLocalState<Record<string, boolean>>('aperio-tool-cats-closed', {});
+  const [toolFilter, setToolFilter] = useState('');
   const [crumbs, setCrumbs] = useState<Crumb[]>([]);
   const [palette, setPalette] = useState(false);
   const [changelog, setChangelog] = useState(false);
@@ -184,12 +190,13 @@ export function Layout({ children }: { children: ReactNode }) {
   }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const isGuest = me?.role === 'guest';
-  // Werkzeuge der Seitenleiste; Favoriten stehen zusätzlich in einem eigenen Bereich (Reihenfolge per Ziehen)
-  const toolItems: { id: string; to: string; ico: string; label: string; count?: number }[] = [
+  // Werkzeuge der Seitenleiste (mit Kategorie für übersichtliche Gruppierung bei bis zu 43 Apps)
+  const toolItems: { id: string; to: string; ico: string; label: string; category: AppCategory | 'Erweiterungen'; count?: number }[] = useMemo(() => [
     ...APPS.filter((a) => a.route && !DESK_APPS.includes(a.id) && can(a.id) && (a.id !== 'payroll' || me?.payrollManager))
-      .map((a) => ({ id: a.id, to: NAV_ROUTE[a.id] ?? a.route!, ico: a.icon, label: t(NAV_LABEL[a.id] ?? a.name), count: a.id === 'board' ? boardUnread?.n : undefined })),
-    ...(plugins?.filter((p) => p.enabled && p.page).map((p) => ({ id: `plugin:${p.id}`, to: `/plugin/${p.id}`, ico: p.page.icon ?? 'puzzle', label: p.page.label })) ?? []),
-  ];
+      .map((a) => ({ id: a.id, to: NAV_ROUTE[a.id] ?? a.route!, ico: a.icon, label: t(NAV_LABEL[a.id] ?? a.name), category: a.category, count: a.id === 'board' ? boardUnread?.n : undefined })),
+    ...(plugins?.filter((p) => p.enabled && p.page).map((p) => ({ id: `plugin:${p.id}`, to: `/plugin/${p.id}`, ico: p.page.icon ?? 'puzzle', label: p.page.label, category: 'Erweiterungen' as const })) ?? []),
+  ], [can, me?.payrollManager, boardUnread?.n, plugins, t]);
+
   const favTools = (toolFavs ?? []).map((id) => toolItems.find((x) => x.id === id)).filter((x): x is (typeof toolItems)[number] => Boolean(x));
   const saveFavs = (list: string[]) => { void put<string[]>('/favorites/tools', { tools: list }).catch(() => {}); };
   const toggleFav = (id: string) => {
@@ -203,15 +210,24 @@ export function Layout({ children }: { children: ReactNode }) {
     setToolFavs(list);
   };
 
+  const qf = toolFilter.trim().toLowerCase();
+  const filteredTools = qf ? toolItems.filter((x) => x.label.toLowerCase().includes(qf) || x.category.toLowerCase().includes(qf)) : toolItems;
+  const useCategories = !qf && toolItems.length > 8;
+  const groupedTools = useMemo(() => {
+    const order: (AppCategory | 'Erweiterungen')[] = [...APP_CATEGORIES, 'Erweiterungen'];
+    return order.map((cat) => ({ cat, items: filteredTools.filter((x) => x.category === cat) })).filter((g) => g.items.length > 0);
+  }, [filteredTools]);
+
   return (
     <CrumbCtx.Provider value={setCrumbs}>
       <PhoneProvider>
       <div className={`app ${collapsed ? 'collapsed' : ''}`}>
-        <nav className="sidebar">
+        {!collapsed && <div className="sidebar-backdrop" onClick={() => setCollapsed(true)} aria-hidden="true" />}
+        <nav className="sidebar" aria-label="Hauptnavigation">
           <div className="sidebar-head">
             <img className="logo" src="/logo-mark.svg" alt="" />
             <span className="grow">{settings?.company.logoText ?? 'AperioPlan'}</span>
-            <button className="icon-btn" onClick={() => setCollapsed(true)} title="Seitenleiste einklappen (Strg + \)">«</button>
+            <button type="button" className="icon-btn" onClick={() => setCollapsed(true)} title={`Seitenleiste einklappen (${IS_MAC ? '⌘\\' : 'Strg + \\'})`} aria-label="Seitenleiste einklappen">«</button>
           </div>
           <div className="sidebar-scroll">
             <NavSection id="desk" icon="folder" title={t('Mein Schreibtisch')}>
@@ -246,7 +262,34 @@ export function Layout({ children }: { children: ReactNode }) {
 
             <NavSection id="tools" icon="tools" title={t('Werkzeuge')}>
               {isGuest && <NavItem to="/cad" ico="cad" label={t('CAD-Bridge')} />}
-              {toolItems.map((x) => <NavItem key={x.id} to={x.to} ico={x.ico} label={x.label} count={x.count} star={isGuest ? undefined : { on: Boolean(toolFavs?.includes(x.id)), toggle: () => toggleFav(x.id) }} />)}
+              {toolItems.length > 10 && (
+                <div className="nav-filter">
+                  <input value={toolFilter} onChange={(e) => setToolFilter(e.target.value)} placeholder="Werkzeuge filtern …" aria-label="Werkzeuge filtern" />
+                </div>
+              )}
+              {useCategories ? (
+                groupedTools.map((g) => {
+                  const hasActive = g.items.some((x) => location.pathname === x.to || location.pathname.startsWith(`${x.to}/`));
+                  const isClosed = Boolean(catClosed[g.cat]) && !hasActive;
+                  return (
+                    <div key={g.cat} className="nav-cat-group">
+                      <button type="button" className="nav-cat-btn" aria-expanded={!isClosed} onClick={() => setCatClosed({ ...catClosed, [g.cat]: !isClosed })}>
+                        <span className={`chev ${isClosed ? '' : 'open'}`}><Icon name="chevron-right" size={12} /></span>
+                        <span className="grow">{g.cat}</span>
+                        <span className="small muted">{g.items.length}</span>
+                      </button>
+                      {!isClosed && (
+                        <div className="nav-cat-items">
+                          {g.items.map((x) => <NavItem key={x.id} to={x.to} ico={x.ico} label={x.label} count={x.count} star={isGuest ? undefined : { on: Boolean(toolFavs?.includes(x.id)), toggle: () => toggleFav(x.id) }} />)}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              ) : (
+                filteredTools.map((x) => <NavItem key={x.id} to={x.to} ico={x.ico} label={x.label} count={x.count} star={isGuest ? undefined : { on: Boolean(toolFavs?.includes(x.id)), toggle: () => toggleFav(x.id) }} />)
+              )}
+              {qf && !filteredTools.length && <div className="small muted" style={{ padding: '4px 8px' }}>Kein Werkzeug gefunden</div>}
             </NavSection>
           </div>
           <div className="sidebar-admin">
@@ -254,7 +297,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <NavItem to="/settings" ico="settings" label={t('Einstellungen')} />
           </div>
           <div className="sidebar-foot">
-            <button className="version-btn" onClick={() => setChangelog(true)} title={t('Was ist neu?')}>v{APP_VERSION}</button>
+            <button type="button" className="version-btn" onClick={() => setChangelog(true)} title={t('Was ist neu?')}>v{APP_VERSION}</button>
             <span className={`dot ${connected ? 'ok' : 'off'}`} />
             <span>{connected ? t('Verbunden') : t('Getrennt')}</span>
           </div>
@@ -262,7 +305,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
         <div className="main">
           <header className="topbar">
-            {collapsed && <button className="icon-btn" onClick={() => setCollapsed(false)} title="Seitenleiste öffnen"><Icon name="menu" /></button>}
+            {collapsed && <button type="button" className="icon-btn" onClick={() => setCollapsed(false)} title="Seitenleiste öffnen" aria-label="Seitenleiste öffnen"><Icon name="menu" /></button>}
             <div className="breadcrumbs topbar-side">
               <Link to="/">Home</Link>
               {crumbs.map((c, i) => (
@@ -274,8 +317,10 @@ export function Layout({ children }: { children: ReactNode }) {
             </div>
             {can('time') && <div className="topbar-center"><HeaderClock /></div>}
             <div className="topbar-side topbar-right">
-            <div className="search-trigger" onClick={() => setPalette(true)}><Icon name="search" /> <span className="label">{t('Blitzsuche')}</span><kbd>Strg + K</kbd></div>
-            <button className="icon-btn" title="Hell/Dunkel" onClick={() => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')}>
+            <button type="button" className="search-trigger" onClick={() => setPalette(true)} aria-label={t('Blitzsuche')}>
+              <Icon name="search" /> <span className="label">{t('Blitzsuche')}</span><kbd>{IS_MAC ? '⌘K' : 'Strg + K'}</kbd>
+            </button>
+            <button type="button" className="icon-btn" title="Hell/Dunkel" aria-label="Hell/Dunkel umschalten" onClick={() => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')}>
               {theme === 'dark' || (theme === 'system' && document.documentElement.dataset.theme === 'dark') ? <Icon name="sun" /> : <Icon name="moon" />}
             </button>
             {!isGuest && <Notifications />}

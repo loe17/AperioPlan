@@ -1,6 +1,4 @@
-import { MindmapList } from './Mindmaps';
-import { AddTabButton, ProjectAppTab, hasAppTab } from '../modules/ProjectApps';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { TASK_PRIORITIES, TASK_STATUSES } from '@aperio/shared';
 import { useApi, rememberedTab, rememberTab } from '../lib/hooks';
@@ -13,23 +11,27 @@ import { fmtDate } from '../lib/format';
 import { Tabs, Avatar, Confirm, Dropdown, ErrorBox, Loading, Modal, Field, PRIORITY_META, Progress, STATUS_META, StatusDot, StatusPill, useAction, UserSelect } from '../components/ui';
 import { TaskPanel, quickCreateTask, type Task } from '../components/TaskPanel';
 import { Kanban } from '../modules/Kanban';
-import { ProjectPurchasing } from '../modules/Purchasing';
-import { CalculationList } from '../modules/Calculations';
 import { TaskTable } from '../modules/TaskTable';
-import { Gantt } from '../modules/Gantt';
-import { Whiteboards } from '../modules/Whiteboard';
-import { Report } from '../modules/Report';
-import { Documents } from '../modules/Documents';
-import { AuditView } from '../modules/AuditView';
 import { ProjectSettings, MODULE_LABELS, STATUS_OPTIONS } from '../modules/ProjectSettings';
 import { ProjectFiles } from '../modules/ProjectFiles';
-import { ProjectCad } from '../modules/ProjectCad';
-import { PcbCenter } from '../modules/PcbCenter';
 import { ProjectChat } from '../modules/ProjectChat';
 import { ProjectTime } from '../modules/ProjectTime';
-import { AiPanel } from '../modules/AiPanel';
+import { AddTabButton, ProjectAppTab, hasAppTab } from '../modules/ProjectApps';
 import { EntityIcon, Icon, IconPicker } from '../components/Icon';
+import { PluginFrame } from '../components/PluginFrame';
 import { CustomFields } from '../modules/CustomFields';
+
+const MindmapList = lazy(() => import('./Mindmaps').then((m) => ({ default: m.MindmapList })));
+const ProjectPurchasing = lazy(() => import('../modules/Purchasing').then((m) => ({ default: m.ProjectPurchasing })));
+const CalculationList = lazy(() => import('../modules/Calculations').then((m) => ({ default: m.CalculationList })));
+const Gantt = lazy(() => import('../modules/Gantt').then((m) => ({ default: m.Gantt })));
+const Whiteboards = lazy(() => import('../modules/Whiteboard').then((m) => ({ default: m.Whiteboards })));
+const Report = lazy(() => import('../modules/Report').then((m) => ({ default: m.Report })));
+const Documents = lazy(() => import('../modules/Documents').then((m) => ({ default: m.Documents })));
+const AuditView = lazy(() => import('../modules/AuditView').then((m) => ({ default: m.AuditView })));
+const ProjectCad = lazy(() => import('../modules/ProjectCad').then((m) => ({ default: m.ProjectCad })));
+const PcbCenter = lazy(() => import('../modules/PcbCenter').then((m) => ({ default: m.PcbCenter })));
+const AiPanel = lazy(() => import('../modules/AiPanel').then((m) => ({ default: m.AiPanel })));
 
 const TASK_VIEWS = ['kanban', 'list', 'gantt'];
 
@@ -196,36 +198,38 @@ export default function ProjectPage() {
         </div>
       )}
 
-      {tab === 'overview' && <Overview project={project} tasks={tasks ?? []} onOpen={openTask} />}
-      {tab === 'kanban' && <Kanban projectId={project.id} tasks={filtered} onOpen={openTask} canEdit={project.canEdit} canManage={project.canManage} />}
-      {tab === 'list' && <TaskTable tasks={filtered} onOpen={openTask} />}
-      {tab === 'gantt' && <Gantt projectId={project.id} tasks={tasks ?? []} onOpen={openTask} canEdit={project.canEdit} />}
-      {tab === 'whiteboard' && <Whiteboards projectId={project.id} canEdit={project.canEdit} />}
-      {extraTab && (
-        <div className="locked-banner" style={{ borderColor: 'var(--line)' }}><Icon name="info" />
-          <span className="grow">Der Reiter „{MODULE_LABELS[tab]?.label}“ ist in diesem Projekt nicht eingeblendet.</span>
-          {project.canManage && !project.locked && <button className="btn sm" onClick={async () => { await act(() => patch(`/projects/${project.id}`, { modules: [...project.modules, tab] }), 'Reiter eingeblendet'); invalidate(`/projects/${project.id}`); }}>Dauerhaft einblenden</button>}
-        </div>
-      )}
-      {tab === 'mindmaps' && <MindmapList projectId={project.id} canEdit={project.canEdit} />}
-      {hasAppTab(tab) && moduleOk(tab) && <ProjectAppTab tab={tab} project={project} />}
-      {tab === 'report' && <Report project={project} tasks={tasks ?? []} canEdit={project.canEdit} />}
-      {tab === 'files' && <ProjectFiles projectId={project.id} project={project} canEdit={project.canEdit} />}
-      {tab === 'cad' && <ProjectCad projectId={project.id} project={project} canEdit={project.canEdit} />}
-      {tab === 'pcb' && <PcbCenter projectId={project.id} canEdit={project.canEdit && !project.locked} />}
-      {tab === 'chat' && <ProjectChat projectId={project.id} project={project} />}
-      {tab === 'time' && <ProjectTime projectId={project.id} project={project} />}
-      {tab === 'purchasing' && <ProjectPurchasing project={project} canEdit={!project.locked && me?.role !== 'guest'} />}
-      {tab === 'calculation' && <CalculationList projectId={project.id} canEdit={!project.locked && me?.role !== 'guest'} />}
-      {tab.startsWith('plugin:') && (() => {
-        const p = pluginTabs.find((x) => `plugin:${x.id}` === tab);
-        return p ? <iframe title={p.name} src={`/plugins/${p.id}/${p.projectTab.entry}?projectId=${project.id}&projectNumber=${encodeURIComponent(project.number)}`} style={{ width: '100%', height: 'calc(100vh - 250px)', border: '1px solid var(--line)', borderRadius: 10 }} /> : null;
-      })()}
-      {tab === 'documents' && <Documents projectId={project.id} canEdit={project.canEdit} canManage={project.canManage} />}
-      {tab === 'audit' && <AuditView projectId={project.id} />}
-      {tab === 'settings' && project.canManage && <ProjectSettings key={project.updatedAt} project={project} />}
+      <Suspense fallback={<Loading />}>
+        {tab === 'overview' && <Overview project={project} tasks={tasks ?? []} onOpen={openTask} />}
+        {tab === 'kanban' && <Kanban projectId={project.id} tasks={filtered} onOpen={openTask} canEdit={project.canEdit} canManage={project.canManage} />}
+        {tab === 'list' && <TaskTable tasks={filtered} onOpen={openTask} />}
+        {tab === 'gantt' && <Gantt projectId={project.id} tasks={tasks ?? []} onOpen={openTask} canEdit={project.canEdit} />}
+        {tab === 'whiteboard' && <Whiteboards projectId={project.id} canEdit={project.canEdit} />}
+        {extraTab && (
+          <div className="locked-banner" style={{ borderColor: 'var(--line)' }}><Icon name="info" />
+            <span className="grow">Der Reiter „{MODULE_LABELS[tab]?.label}“ ist in diesem Projekt nicht eingeblendet.</span>
+            {project.canManage && !project.locked && <button className="btn sm" onClick={async () => { await act(() => patch(`/projects/${project.id}`, { modules: [...project.modules, tab] }), 'Reiter eingeblendet'); invalidate(`/projects/${project.id}`); }}>Dauerhaft einblenden</button>}
+          </div>
+        )}
+        {tab === 'mindmaps' && <MindmapList projectId={project.id} canEdit={project.canEdit} />}
+        {hasAppTab(tab) && moduleOk(tab) && <ProjectAppTab tab={tab} project={project} />}
+        {tab === 'report' && <Report project={project} tasks={tasks ?? []} canEdit={project.canEdit} />}
+        {tab === 'files' && <ProjectFiles projectId={project.id} project={project} canEdit={project.canEdit} />}
+        {tab === 'cad' && <ProjectCad projectId={project.id} project={project} canEdit={project.canEdit} />}
+        {tab === 'pcb' && <PcbCenter projectId={project.id} canEdit={project.canEdit && !project.locked} />}
+        {tab === 'chat' && <ProjectChat projectId={project.id} project={project} />}
+        {tab === 'time' && <ProjectTime projectId={project.id} project={project} />}
+        {tab === 'purchasing' && <ProjectPurchasing project={project} canEdit={!project.locked && me?.role !== 'guest'} />}
+        {tab === 'calculation' && <CalculationList projectId={project.id} canEdit={!project.locked && me?.role !== 'guest'} />}
+        {tab.startsWith('plugin:') && (() => {
+          const p = pluginTabs.find((x) => `plugin:${x.id}` === tab);
+          return p ? <PluginFrame plugin={p} entry={p.projectTab.entry} query={`projectId=${project.id}&projectNumber=${encodeURIComponent(project.number)}`} style={{ width: '100%', height: 'calc(100vh - 250px)', border: '1px solid var(--line)', borderRadius: 10 }} /> : null;
+        })()}
+        {tab === 'documents' && <Documents projectId={project.id} canEdit={project.canEdit} canManage={project.canManage} />}
+        {tab === 'audit' && <AuditView projectId={project.id} />}
+        {tab === 'settings' && project.canManage && <ProjectSettings key={project.updatedAt} project={project} />}
+      </Suspense>
 
-      {ai && <AiPanel projectId={project.id} onClose={() => setAi(false)} />}
+      {ai && <Suspense fallback={null}><AiPanel projectId={project.id} onClose={() => setAi(false)} /></Suspense>}
       {taskId && <TaskPanel taskId={taskId} onClose={closeTask} allTasks={tasks} />}
       {newTask && <NewTaskDialog projectId={project.id} onClose={() => setNewTask(false)} onCreated={(tid) => { setNewTask(false); openTask(tid); }} />}
     </div>

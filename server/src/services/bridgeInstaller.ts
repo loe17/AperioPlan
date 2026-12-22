@@ -42,9 +42,14 @@ function Check-Server {
 }
 function Get-Package($key, $target) {
   $url = $cfg.packages.$key
-  if ($url -notmatch '^https?:') { $url = "$($cfg.server)$url" }
+  $isLocal = $false
+  if ($url -notmatch '^https?:') { $url = "$($cfg.server)$url"; $isLocal = $true }
+  elseif ($url.StartsWith($cfg.server, [StringComparison]::OrdinalIgnoreCase)) { $isLocal = $true }
   $tmp = Join-Path $env:TEMP ("aperioplan-" + [guid]::NewGuid().ToString() + '.zip')
-  try { Invoke-WebRequest -Uri $url -OutFile $tmp -UseBasicParsing -Headers $auth }
+  try {
+    if ($isLocal) { Invoke-WebRequest -Uri $url -OutFile $tmp -UseBasicParsing -Headers $auth }
+    else { Invoke-WebRequest -Uri $url -OutFile $tmp -UseBasicParsing }
+  }
   catch { Fail "Das Programmpaket konnte nicht geladen werden ($($_.Exception.Message))." 'Der Administrator legt die Pakete aus dem GitHub-Release in den Download-Ordner des Servers (siehe Administrator-Handbuch) – oder der PC braucht Internetzugang zu github.com.' }
   if (Test-Path $target) { Remove-Item $target -Recurse -Force -ErrorAction SilentlyContinue }
   New-Item -ItemType Directory -Force -Path $target | Out-Null
@@ -217,17 +222,26 @@ step "Programm laden"
 DEST="$HOME/.local/share/aperioplan/pcb-bridge"
 mkdir -p "$DEST"
 case "$PKG" in http*) URL="$PKG";; *) URL="$SERVER$PKG";; esac
-curl -fsSL -H "Authorization: Bearer $TOKEN" "$URL" -o /tmp/aperio-pcb.tar.gz || fail "Das Programmpaket konnte nicht geladen werden." "Der Administrator legt die Pakete in den Download-Ordner des Servers – oder der Rechner braucht Zugang zu github.com."
-tar -xzf /tmp/aperio-pcb.tar.gz -C "$DEST" && rm -f /tmp/aperio-pcb.tar.gz
+TMP_PKG="$(mktemp)"
+trap 'rm -f "$TMP_PKG"' EXIT
+if [ "\${URL#"$SERVER"}" != "$URL" ]; then
+  curl -fsSL -H "Authorization: Bearer $TOKEN" "$URL" -o "$TMP_PKG" || fail "Das Programmpaket konnte nicht geladen werden." "Der Administrator legt die Pakete in den Download-Ordner des Servers – oder der Rechner braucht Zugang zu github.com."
+else
+  curl -fsSL "$URL" -o "$TMP_PKG" || fail "Das Programmpaket konnte nicht geladen werden." "Der Administrator legt die Pakete in den Download-Ordner des Servers – oder der Rechner braucht Zugang zu github.com."
+fi
+tar -xzf "$TMP_PKG" -C "$DEST" && rm -f "$TMP_PKG"
 chmod +x "$DEST/aperio-pcb"
 mkdir -p "$HOME/.local/bin" && ln -sf "$DEST/aperio-pcb" "$HOME/.local/bin/aperio-pcb"
 ok "Installiert nach $DEST"
 
 CONF_DIR="\${XDG_CONFIG_HOME:-$HOME/.config}/AperioPlan"
 mkdir -p "$CONF_DIR"
-cat > "$CONF_DIR/pcb-bridge.json" <<EOF
+(
+  umask 077
+  cat > "$CONF_DIR/pcb-bridge.json" <<EOF
 { "serverUrl": "$SERVER", "token": "$TOKEN", "workspace": "$HOME/AperioPlan/Arbeitsbereich", "kicadCli": "$KICAD_CLI" }
 EOF
+)
 chmod 600 "$CONF_DIR/pcb-bridge.json"
 ok "Einstellungen gespeichert"
 

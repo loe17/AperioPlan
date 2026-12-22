@@ -10,36 +10,43 @@ namespace AperioPlan.RemoteHelper;
 /// <summary>Setzt die Eingaben aus dem Browser (Mausposition 0…1, Tasten nach KeyboardEvent.code) in Windows-Eingaben um</summary>
 internal static class Input
 {
+    private static readonly object Gate = new();
     private static readonly HashSet<ushort> Down = new();
     private static readonly HashSet<int> Buttons = new();
 
     public static void Apply(JsonElement d, Rectangle screen)
     {
-        var t = d.TryGetProperty("t", out var tp) ? tp.GetString() : null;
-        switch (t)
+        lock (Gate)
         {
-            case "move": Move(d, screen); break;
-            case "down": Move(d, screen); Mouse(Btn(d), true); break;
-            case "up": Move(d, screen); Mouse(Btn(d), false); break;
-            case "wheel":
-                var dy = d.TryGetProperty("dy", out var y) ? y.GetDouble() : 0;
-                var dx = d.TryGetProperty("dx", out var x) ? x.GetDouble() : 0;
-                if (dy != 0) Send(MouseInput(0, 0, (uint)(-dy * 120), Native.MOUSEEVENTF_WHEEL));
-                if (dx != 0) Send(MouseInput(0, 0, (uint)(dx * 120), Native.MOUSEEVENTF_HWHEEL));
-                break;
-            case "keydown":
-            case "keyup":
-                Key(d, t == "keydown");
-                break;
+            var t = d.TryGetProperty("t", out var tp) ? tp.GetString() : null;
+            switch (t)
+            {
+                case "move": Move(d, screen); break;
+                case "down": Move(d, screen); Mouse(Btn(d), true); break;
+                case "up": Move(d, screen); Mouse(Btn(d), false); break;
+                case "wheel":
+                    var dy = d.TryGetProperty("dy", out var y) ? y.GetDouble() : 0;
+                    var dx = d.TryGetProperty("dx", out var x) ? x.GetDouble() : 0;
+                    if (dy != 0) Send(MouseInput(0, 0, (uint)(-dy * 120), Native.MOUSEEVENTF_WHEEL));
+                    if (dx != 0) Send(MouseInput(0, 0, (uint)(dx * 120), Native.MOUSEEVENTF_HWHEEL));
+                    break;
+                case "keydown":
+                case "keyup":
+                    Key(d, t == "keydown");
+                    break;
+            }
         }
     }
 
     public static void ReleaseAll()
     {
-        foreach (var vk in Down) Send(KeyInput(vk, '\0', Native.KEYEVENTF_KEYUP));
-        Down.Clear();
-        foreach (var b in Buttons) Mouse(b, false);
-        Buttons.Clear();
+        lock (Gate)
+        {
+            foreach (var vk in Down) Send(KeyInput(vk, '\0', Native.KEYEVENTF_KEYUP));
+            Down.Clear();
+            foreach (var b in Buttons) Mouse(b, false);
+            Buttons.Clear();
+        }
     }
 
     private static int Btn(JsonElement d) => d.TryGetProperty("button", out var b) ? b.GetInt32() : 0;

@@ -12,19 +12,30 @@
 {$DOMAIN} {
 	{$TLS_MODE}
 	encode zstd gzip
-	request_body {
-		max_size 10GB
+	@uploads path /api/*
+	handle @uploads {
+		request_body {
+			max_size 10GB
+		}
+		reverse_proxy app:3000
 	}
 	@office path /browser/* /hosting/* /cool/* /lool/*
 	handle @office {
 		reverse_proxy office:9980
 	}
 	handle {
+		request_body {
+			max_size 50MB
+		}
 		reverse_proxy app:3000
 	}
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
+		?X-Frame-Options SAMEORIGIN
 		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "geolocation=(), payment=(), usb=()"
+		?Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-src 'self' blob:; frame-ancestors 'self'; object-src 'self' blob:; base-uri 'self'"
+		-Server
 	}
 }

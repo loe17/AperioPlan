@@ -11,7 +11,7 @@ import { UserPicker } from '../components/UserPicker';
 import { ProjectSelect } from '../modules/Pickers';
 import { TabHead, type TabProps } from '../modules/ProjectApps';
 import { Chart } from '../modules/Chart';
-import { useAdminSettings } from './Settings';
+import { useAdminSettings } from '../lib/hooks';
 
 const t = (v: number) => `${v.toLocaleString('de-DE', { maximumFractionDigits: v < 10 ? 2 : 1 })} t`;
 const MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];

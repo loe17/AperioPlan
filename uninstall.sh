@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  AperioPlan – vollständig und automatisch entfernen (ohne Rückfragen)
+#  AperioPlan – vollständig entfernen (mit Sicherheitsabfrage; --sofort überspringt sie)
 #
 #  Als root:        bash uninstall.sh
 #  Als Benutzer:    sudo bash uninstall.sh
@@ -22,13 +22,13 @@ set -o pipefail
 
 # Ganzes Skript in einem Block, damit es auch bei "curl ... | bash" vollständig gelesen wird.
 {
-BACKUP=true; WITH_DATA=false; WITH_DOCKER=false; WAIT=10
+BACKUP=true; WITH_DATA=false; WITH_DOCKER=false; FORCE=false
 for a in "$@"; do
   case "$a" in
     --ohne-sicherung) BACKUP=false ;;
     --mit-daten)      WITH_DATA=true ;;
     --mit-docker)     WITH_DOCKER=true ;;
-    --sofort|--ja|--yes) WAIT=0 ;;
+    --sofort|--ja|--yes) FORCE=true ;;
     *) echo "Unbekannter Schalter: $a"; exit 1 ;;
   esac
 done
@@ -82,10 +82,12 @@ fi
 echo "Entfernt werden: Dienste, Datenbank, Zertifikate, Programmabbilder, Programmordner, aperioplan.local."
 [ "$BACKUP" = true ] && echo "Vorher wird automatisch eine Abschlusssicherung angelegt (abschalten: --ohne-sicherung)."
 [ "$WITH_DOCKER" = true ] && echo "Docker selbst wird ebenfalls deinstalliert."
-if [ "$WAIT" -gt 0 ]; then
+if [ "$FORCE" != true ]; then
   echo
-  echo "${C_WARN}Start in $WAIT Sekunden – zum Abbrechen Strg + C drücken.${C_0}"
-  sleep "$WAIT"
+  TTY=/dev/tty
+  { : <"$TTY"; } 2>/dev/null || fail "Interaktive Bestätigung nicht möglich – zum unbeaufsichtigten Entfernen '--sofort' angeben."
+  read -rp "${C_WARN}Zum Bestätigen bitte ENTFERNEN eintippen (Enter bricht ab): ${C_0}" CONFIRM <"$TTY" || CONFIRM=""
+  [ "$CONFIRM" = "ENTFERNEN" ] || fail "Abgebrochen – es wurde nichts gelöscht."
 fi
 echo
 
@@ -107,26 +109,41 @@ for DIR in "${DIRS[@]}"; do
   if [ "$BACKUP" = true ]; then
     OUT="$TARGET_HOME/aperioplan-abschluss-$STAMP"
     [ ${#DIRS[@]} -gt 1 ] && OUT="$OUT-$(basename "$DIR")"
-    mkdir -p "$OUT"
+    ( umask 077 && mkdir -p "$OUT" ) || fail "Sicherungsordner $OUT konnte nicht angelegt werden – Löschung abgebrochen."
+    chmod 700 "$OUT"
     if [ "$HAVE_DOCKER" = true ] && [ ${#COMPOSE[@]} -gt 0 ]; then
-      dc up -d db >/dev/null 2>&1
-      for _ in $(seq 1 20); do dc exec -T db pg_isready -U aperio >/dev/null 2>&1 && break; sleep 2; done
-      if dc exec -T db pg_dump -U aperio aperio 2>/dev/null | gzip > "$OUT/datenbank.sql.gz" && [ "$(stat -c %s "$OUT/datenbank.sql.gz")" -gt 100 ]; then
-        ok "Datenbank gesichert."
+      dc up -d db >/dev/null 2>&1 || true
+      DB_READY=false
+      for _ in $(seq 1 20); do
+        if dc exec -T db pg_isready -U aperio >/dev/null 2>&1; then DB_READY=true; break; fi
+        sleep 2
+      done
+      if [ "$DB_READY" = true ]; then
+        if dc exec -T db pg_dump -U aperio aperio | gzip > "$OUT/datenbank.sql.gz" && [ "$(stat -c %s "$OUT/datenbank.sql.gz")" -gt 100 ]; then
+          ok "Datenbank gesichert."
+        else
+          fail "Datenbank-Sicherung fehlgeschlagen – Löschung abgebrochen (oder mit --ohne-sicherung ausführen)."
+        fi
       else
-        rm -f "$OUT/datenbank.sql.gz"; info "Keine Datenbank zum Sichern gefunden."
+        info "Keine laufende Datenbank zum Sichern gefunden."
       fi
     fi
-    [ -n "$FILES_PATH" ] && [ -d "$FILES_PATH" ] && [ -n "$(ls -A "$FILES_PATH" 2>/dev/null)" ] && tar -czf "$OUT/projektdateien.tar.gz" -C "$FILES_PATH" . && ok "Projektdateien gesichert."
-    [ -n "$BACKUP_PATH" ] && [ -d "$BACKUP_PATH" ] && [ -n "$(ls -A "$BACKUP_PATH" 2>/dev/null)" ] && tar -czf "$OUT/sicherungen.tar.gz" -C "$BACKUP_PATH" . && ok "Vorhandene Sicherungen übernommen."
-    [ -f "$DIR/.env" ] && cp "$DIR/.env" "$OUT/einstellungen.env" && chmod 600 "$OUT/einstellungen.env"
+    if [ -n "$FILES_PATH" ] && [ -d "$FILES_PATH" ] && [ -n "$(ls -A "$FILES_PATH" 2>/dev/null)" ]; then
+      tar -czf "$OUT/projektdateien.tar.gz" -C "$FILES_PATH" . || fail "Sicherung der Projektdateien fehlgeschlagen – Löschung abgebrochen."
+      ok "Projektdateien gesichert."
+    fi
+    if [ -n "$BACKUP_PATH" ] && [ -d "$BACKUP_PATH" ] && [ -n "$(ls -A "$BACKUP_PATH" 2>/dev/null)" ]; then
+      tar -czf "$OUT/sicherungen.tar.gz" -C "$BACKUP_PATH" . || fail "Übernahme der Sicherungen fehlgeschlagen – Löschung abgebrochen."
+      ok "Vorhandene Sicherungen übernommen."
+    fi
+    [ -f "$DIR/.env" ] && ( umask 077 && cp "$DIR/.env" "$OUT/einstellungen.env" )
     [ -n "${SUDO_USER:-}" ] && chown -R "$SUDO_USER" "$OUT" 2>/dev/null
     if [ -n "$(ls -A "$OUT" 2>/dev/null)" ]; then ok "Abschlusssicherung: ${C_B}$OUT${C_0}"; else rmdir "$OUT"; fi
   fi
 
   # ---------------------------------------------- Dienste beenden
   if [ "$HAVE_DOCKER" = true ] && [ ${#COMPOSE[@]} -gt 0 ]; then
-    dc --profile office --profile video down --volumes --remove-orphans --rmi all >/dev/null 2>&1 || true
+    dc --profile office --profile video --profile sfu down --volumes --remove-orphans --rmi all >/dev/null 2>&1 || true
   fi
   for p in "$FILES_PATH" "$BACKUP_PATH"; do
     [ -n "$p" ] && [ -d "$p" ] && [ "$p" != "/" ] && [[ "$p" != "$DIR"* ]] && OUTSIDE+=("$p")
@@ -151,10 +168,9 @@ if [ "$HAVE_DOCKER" = true ]; then
   for v in aperioplan_db aperioplan_update aperioplan_caddy_data aperioplan_caddy_config; do docker volume rm -f "$v" >/dev/null 2>&1; done
   docker network rm aperioplan_default >/dev/null 2>&1 || true
   for img in aperioplan:latest $(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^aperioplan-caddy:') \
-             postgres:16-alpine caddy:2-alpine caddy:2-builder willfarrell/autoheal:1.2.0 docker:27-cli collabora/code:latest coturn/coturn:latest; do
+             postgres:16-alpine caddy:2-alpine caddy:2-builder willfarrell/autoheal:1.2.0 docker:27-cli collabora/code:latest coturn/coturn:4.6.2-alpine livekit/livekit-server:latest; do
     docker rmi "$img" >/dev/null 2>&1 || true   # Hilfsabbilder nur, wenn kein anderes Programm sie nutzt
   done
-  docker builder prune -af >/dev/null 2>&1 || true
   ok "Dienste, Datenbank, Zertifikate und Programmabbilder entfernt."
 fi
 

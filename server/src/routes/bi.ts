@@ -48,7 +48,7 @@ const SOURCES: Source[] = [
     dims: { status: d('Status', STATUS_LABEL('t.status', { todo: 'offen', in_progress: 'in Arbeit', review: 'Prüfung', done: 'erledigt' })),
       assignee: d('Zuständig', (sql) => sql`coalesce(a.display_name, 'niemand')`), project: d('Projekt', (sql) => sql`p.number || ' ' || p.name`),
       team: d('Abteilung', (sql) => sql`coalesce(tm.name, '–')`), priority: d('Priorität', STATUS_LABEL('t.priority', { low: 'niedrig', normal: 'normal', high: 'hoch', urgent: 'dringend' })) },
-    measures: { count: m('Anzahl', '', (sql) => sql`count(*)`), done: m('erledigt', '', (sql) => sql`count(*) filter (where t.status = 'done')`),
+    measures: { count: m('Anzahl', '', (sql) => sql`count(*)`), open: m('offen', '', (sql) => sql`count(*) filter (where t.status <> 'done')`), done: m('erledigt', '', (sql) => sql`count(*) filter (where t.status = 'done')`),
       overdue: m('überfällig', '', (sql) => sql`count(*) filter (where t.status <> 'done' and t.due_date < current_date)`), estimate: m('geplante Stunden', 'Std.', (sql) => sql`coalesce(sum(t.estimate_hours), 0)`, 1) },
     scope: (sql, u) => visibleProjects(sql, u) as unknown as Frag,
   },
@@ -159,7 +159,7 @@ export default async function biRoutes(app: FastifyInstance, ctx: AppContext) {
 
   async function run(u: AuthUser, def: ReportDef) {
     const src = (await available(u)).find((s) => s.id === def.source);
-    if (!src) throw forbidden('Diese Datenquelle steht dir nicht zur Verfügung.');
+    if (!src) throw forbidden('Diese Datenquelle steht Ihnen nicht zur Verfügung.');
     const measure = src.measures[def.measure];
     if (!measure) throw badRequest('Unbekannte Kennzahl');
     const dimExpr = (key: string) => (TIME_DIMS[key] ? timeExpr(sql, key, src.date(sql)) : src.dims[key]?.expr(sql));

@@ -1,14 +1,17 @@
-# AperioPlan CAD-Wächter (SolidWorks)
+# AperioPlan Desktop-Werkzeuge (CAD-Bridge, PCB-Bridge & Fernsteuerung)
 
-Brücke zwischen dem Konstruktions-Arbeitsplatz und der Projektverwaltung (Kapitel 7 des Implementierungsplans).
+Brücke zwischen dem Konstruktions-/Elektronik-Arbeitsplatz und AperioPlan.
 
 | Projekt | Zweck | Ziel |
 |---|---|---|
-| `AperioPlan.Core` | API-Client, JSON, Einstellungen, Arbeitsbereich – ohne externe Pakete | .NET 4.8 + .NET 8 |
+| `AperioPlan.Core` | API-Client, JSON-Parser, DPAPI-geschützte Einstellungen, Arbeitsbereich – ohne externe Pakete | .NET 4.8 + .NET 8 |
 | `AperioPlan.SwAddin` | SolidWorks-Add-in: Speichermaske, Nummernvergabe, Eigenschaften, Zeichnung anlegen, Aus-/Einchecken, Versionsstand, Wo verbaut? | .NET 4.8 (x64) |
 | `AperioPlan.ExportWorker` | Erzeugt bei Freigaben automatisch PDF, DXF und STEP | .NET 4.8 (x64) |
 | `AperioPlan.ViewConverter` | Wandelt native CAD-Dateien für die 3D-Ansicht im Browser nach STEP um (SolidWorks, Inventor, Solid Edge, CATIA V5) | .NET 8 (Windows) |
-| `AperioPlan.Cli` | `aperio-cad` – dieselben Funktionen auf der Kommandozeile (Skripte, Tests, andere CAD-Systeme) | .NET 4.8 + .NET 8 |
+| `AperioPlan.PcbBridge` | KiCad-Wächter: Nummernvergabe, Aus-/Einchecken, Stückliste und Fertigungsdaten (Gerber, Bohrdaten, STEP) | .NET 8 (Win/Linux/macOS) |
+| `AperioPlan.RemoteHelper` | Windows-Hilfsprogramm für Fernsteuerung im Videoanruf (mit lokalem Bestätigungsdialog und Stopp-Banner) | .NET 8 (Windows) |
+| `AperioPlan.Cli` | `aperio-cad` – CAD-Funktionen auf der Kommandozeile (Skripte, Tests, andere CAD-Systeme) | .NET 4.8 + .NET 8 |
+| `AperioPlan.Core.Tests` | Einheitentests für JSON-Parser, API-Client und DPAPI-Einstellungen | .NET 8 |
 
 ## Bauen (Windows mit SolidWorks und Visual Studio 2022 / .NET SDK 8)
 
@@ -22,7 +25,7 @@ Liegt SolidWorks nicht unter `C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS`, den 
 
 ## Installieren
 
-1. In AperioPlan unter **Einstellungen → API-Schlüssel** einen Schlüssel „CAD-Wächter“ erzeugen.
+1. In AperioPlan unter **Einstellungen → API-Schlüssel** einen Schlüssel „CAD-Wächter“ (empfohlen: Bereich `cad`, für KiCad `pcb`, für Fernsteuerung `remote-helper`) erzeugen. Auf Windows-Arbeitsplätzen wird der Schlüssel lokal per Windows DPAPI benutzergebunden verschlüsselt gespeichert.
 2. `src\AperioPlan.SwAddin\bin\Release\net48\register.cmd` **als Administrator** ausführen.
 3. SolidWorks starten → *Extras → Zusatzanwendungen* → „AperioPlan CAD-Wächter“ aktivieren (auch „Beim Start“).
 4. Menü **AperioPlan → Einstellungen …**: Server-Adresse und API-Schlüssel eintragen, „Verbindung testen“.

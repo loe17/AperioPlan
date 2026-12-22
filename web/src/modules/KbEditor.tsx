@@ -9,6 +9,8 @@ import Highlight from '@tiptap/extension-highlight';
 import { Placeholder } from '@tiptap/extensions';
 import { upload } from '../lib/api';
 import { useToast } from '../components/ui';
+import { usePrompt } from '../components/PromptModal';
+import { sanitizeHtml, safeHref } from '../lib/sanitize';
 import { Icon, isIconName } from '../components/Icon';
 
 /** Erweiterungen des Editors – auch für die Nur-Lesen-Ansicht (gleiches Schema) */
@@ -25,7 +27,7 @@ export function kbExtensions(placeholder = '') {
 
 /** Inhalt als HTML (Nur-Lesen, z. B. öffentliche Seite, Versionsvorschau). Sicher: läuft durch das Schema. */
 export function KbView({ content }: { content: JSONContent }) {
-  const html = useMemo(() => { try { return generateHTML(content, kbExtensions()); } catch { return '<p>Inhalt konnte nicht angezeigt werden.</p>'; } }, [content]);
+  const html = useMemo(() => { try { return sanitizeHtml(generateHTML(content, kbExtensions())); } catch { return '<p>Inhalt konnte nicht angezeigt werden.</p>'; } }, [content]);
   return <div className="kb-content tiptap" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
@@ -100,6 +102,7 @@ function SlashMenu({ editor, onPickImage, extra }: { editor: Editor; onPickImage
 }
 
 function Toolbar({ editor, onPickImage }: { editor: Editor; onPickImage: () => void }) {
+  const ask = usePrompt();
   const s = useEditorState({ editor, selector: ({ editor: e }) => ({
     bold: e.isActive('bold'), italic: e.isActive('italic'), underline: e.isActive('underline'), strike: e.isActive('strike'), hl: e.isActive('highlight'),
     h1: e.isActive('heading', { level: 1 }), h2: e.isActive('heading', { level: 2 }), h3: e.isActive('heading', { level: 3 }),
@@ -108,12 +111,16 @@ function Toolbar({ editor, onPickImage }: { editor: Editor; onPickImage: () => v
   }) });
   const b = (on: boolean, title: string, run: () => void, child: React.ReactNode) =>
     <button type="button" className={`kb-tb ${on ? 'on' : ''}`} title={title} onMouseDown={(e) => e.preventDefault()} onClick={run}>{child}</button>;
-  const link = () => {
+  const link = async () => {
     const prev = editor.getAttributes('link').href as string | undefined;
-    const url = window.prompt('Link-Adresse (leer = Link entfernen)', prev ?? 'https://');
+    const url = await ask({ title: 'Link einfügen', label: 'Link-Adresse (leer = Link entfernen)', defaultValue: prev ?? 'https://', placeholder: 'https://…' });
     if (url === null) return;
-    if (!url.trim() || url === 'https://') editor.chain().focus().extendMarkRange('link').unsetLink().run();
-    else editor.chain().focus().extendMarkRange('link').setLink({ href: url.trim() }).run();
+    const trimmed = url.trim();
+    if (!trimmed || trimmed === 'https://') editor.chain().focus().extendMarkRange('link').unsetLink().run();
+    else {
+      const safe = safeHref(trimmed);
+      if (safe) editor.chain().focus().extendMarkRange('link').setLink({ href: safe }).run();
+    }
   };
   const c = () => editor.chain().focus();
   return (

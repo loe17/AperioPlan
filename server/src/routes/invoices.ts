@@ -191,14 +191,23 @@ export default async function invoiceRoutes(app: FastifyInstance, ctx: AppContex
     return { ok: true };
   });
 
+  const requireInvoiceManager = async (u: ReturnType<typeof staff>) => {
+    const s = await ctx.settings.get('invoicing');
+    if (s.managerIds?.length && u.role !== 'admin' && !s.managerIds.includes(u.id)) {
+      throw forbidden('Nur Rechnungsverantwortliche oder Administratoren dürfen diese Aktion ausführen.');
+    }
+  };
+
   app.post('/crm/invoices/:id/finalize', async (req) => {
     const u = staff(req);
+    await requireInvoiceManager(u);
     const { id } = parse(idParam, req.params);
     return finalizeInvoice(ctx, u, id);
   });
 
   app.post('/crm/invoices/:id/cancel', async (req) => {
     const u = staff(req);
+    await requireInvoiceManager(u);
     const { id } = parse(idParam, req.params);
     const { reason } = parse(z.object({ reason: z.string().max(300).default('') }), req.body ?? {});
     return cancelInvoice(ctx, u, id, reason);
@@ -285,9 +294,15 @@ export default async function invoiceRoutes(app: FastifyInstance, ctx: AppContex
   app.delete('/crm/invoices/payments/:id', async (req) => {
     const u = staff(req);
     const { id } = parse(idParam, req.params);
-    const [p] = await sql<{ invoice_id: string; amount: string }[]>`delete from crm_invoice_payments where id = ${id} returning invoice_id, amount`;
+    // GoBD-konform: Zahlung nicht hart löschen, sondern durch eine Gegenbuchung ausgleichen
+    const [p] = await sql<{ invoice_id: string; amount: string; date: string; method: string }[]>`
+      select invoice_id, amount, date::text, method from crm_invoice_payments where id = ${id}`;
     if (!p) throw notFound();
-    await audit(sql, u, { action: 'crm.invoice.payment.delete', entityType: 'crm_invoice', entityId: p.invoice_id, summary: `Zahlung ${eur(Number(p.amount))} ausgebucht` });
+    const revAmount = -Number(p.amount);
+    if (revAmount === 0) throw badRequest('Betrag ist 0');
+    await sql`insert into crm_invoice_payments (invoice_id, date, amount, method, note, user_id)
+      values (${p.invoice_id}, current_date, ${revAmount}, ${p.method}, ${`Storno Zahlung vom ${p.date} (${eur(Number(p.amount))})`}, ${u.id})`;
+    await audit(sql, u, { action: 'crm.invoice.payment.reverse', entityType: 'crm_invoice', entityId: p.invoice_id, summary: `Zahlung ${eur(Number(p.amount))} per Gegenbuchung storniert` });
     return recalcPaid(ctx, p.invoice_id);
   });
 
@@ -312,6 +327,7 @@ export default async function invoiceRoutes(app: FastifyInstance, ctx: AppContex
   const period = z.object({ from: z.string().date(), to: z.string().date() });
   app.get('/crm/invoices/export.zip', async (req, reply) => {
     const u = staff(req);
+    await requireInvoiceManager(u);
     const q = parse(period, req.query);
     const p = await exportPackage(q.from, q.to);
     await sql`update crm_invoices set exported_at = now() where id = any(${p.ids}) and exported_at is null`;
@@ -320,6 +336,7 @@ export default async function invoiceRoutes(app: FastifyInstance, ctx: AppContex
   });
   app.post('/crm/invoices/send-accounting', async (req) => {
     const u = staff(req);
+    await requireInvoiceManager(u);
     const b = parse(period, req.body);
     const s = await ctx.settings.get('invoicing');
     if (!s.accountingEmail) throw badRequest('Bitte unter Einstellungen → Rechnungen die E-Mail-Adresse der Buchhaltung bzw. des Steuerberaters eintragen.');

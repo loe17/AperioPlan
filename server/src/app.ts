@@ -11,7 +11,7 @@ import { config as defaultConfig, type Config } from './config';
 import { createDb, migrate, type Sql } from './db';
 import { Hub } from './lib/hub';
 import { HttpError } from './lib/errors';
-import { resolveUser } from './lib/auth';
+import { isTokenScopeAllowed, resolveUser } from './lib/auth';
 import { forbidden } from './lib/errors';
 import { TOOL_ROUTES } from '@aperio/shared';
 import { SettingsService } from './services/settings';
@@ -85,6 +85,9 @@ export async function buildApp(opts: BuildOptions = {}): Promise<{ app: FastifyI
       const { installed } = await ctx.settings.get('apps');
       u.tools = u.tools.filter((t) => installed.includes(t));
       const path = req.url.slice(4).split('?')[0]!;
+      if (u.tokenScopes?.length && !isTokenScopeAllowed(u.tokenScopes, req.method, path)) {
+        throw forbidden('Dieser API-Schlüssel ist für diesen Bereich nicht berechtigt');
+      }
       const hit = TOOL_ROUTES.find(([prefix]) => path === prefix || path.startsWith(prefix + '/'));
       if (hit && !u.tools.includes(hit[1])) {
         throw forbidden(installed.includes(hit[1]) ? 'Dieses Werkzeug ist für Sie nicht freigeschaltet' : 'Diese Anwendung ist nicht installiert (App-Store)');

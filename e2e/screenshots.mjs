@@ -187,7 +187,7 @@ for (const [n, h] of [[-3, 7.5], [-4, 8], [-5, 6]]) await admin.post('/time/entr
 await admin.post('/bi/reports', { name: 'Stunden je Projekt', shared: true, def: { source: 'time', dim: 'project', measure: 'hours', period: '12m', chart: 'hbar' } });
 await admin.post('/bi/reports', { name: 'Vertriebspipeline', shared: true, def: { source: 'opportunities', dim: 'stage', measure: 'value', period: 'all', chart: 'bar' } });
 await admin.post('/bi/reports', { name: 'Aufgaben je Status', shared: true, def: { source: 'tasks', dim: 'status', measure: 'count', period: 'all', chart: 'hbar' } });
-await admin.post('/bi/reports', { name: 'Offene Aufgaben', shared: true, def: { source: 'tasks', dim: 'status', measure: 'count', period: 'all', chart: 'number' } });
+await admin.post('/bi/reports', { name: 'Offene Aufgaben', shared: true, def: { source: 'tasks', dim: 'status', measure: 'open', period: 'all', chart: 'number' } });
 const factors = await admin.get('/sustainability/factors');
 const fac = (k) => factors.find((f) => f.key === k).id;
 const year = new Date().getFullYear();

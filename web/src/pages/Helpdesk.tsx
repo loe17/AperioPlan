@@ -9,7 +9,7 @@ import { fmtDateTime } from '../lib/format';
 import { Empty, Field, Modal, Pill, SlideOver, Tabs, UserSelect, useAction, useToast } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { CustomerPicker } from '../modules/CrmShared';
-import { useAdminSettings } from './Settings';
+import { useAdminSettings } from '../lib/hooks';
 import { NewJob } from './Service';
 import { CustomFields } from '../modules/CustomFields';
 

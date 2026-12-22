@@ -7,6 +7,7 @@ import { useCrumbs } from '../components/Layout';
 import { useSession } from '../session';
 import { fmtDate, fmtDateTime, fmtTime, isoDate } from '../lib/format';
 import { Avatar, Confirm, Empty, Field, Modal, Pill, Tabs, useAction } from '../components/ui';
+import { usePrompt } from '../components/PromptModal';
 import { Icon } from '../components/Icon';
 import { TabHead, type TabProps } from '../modules/ProjectApps';
 
@@ -255,6 +256,7 @@ function BookingDialog({ resources, initial, onClose, onDone }: { resources: Res
 
 function BookingDetail({ booking: b, onClose, onChanged }: { booking: Booking; onClose: () => void; onChanged: () => void }) {
   const act = useAction();
+  const ask = usePrompt();
   const { me } = useSession();
   const [cancel, setCancel] = useState<null | 'one' | 'series'>(null);
   const [edit, setEdit] = useState(false);
@@ -287,7 +289,12 @@ function BookingDetail({ booking: b, onClose, onChanged }: { booking: Booking; o
         </tbody></table>
       )}
       {cancel && <Confirm danger text={cancel === 'series' ? 'Diesen und alle folgenden Termine der Serie stornieren?' : 'Buchung stornieren?'} onClose={() => setCancel(null)} onConfirm={async () => {
-        const reason = !b.mine ? prompt('Grund für die Stornierung (wird dem Buchenden mitgeteilt)') ?? '' : '';
+        let reason = '';
+        if (!b.mine) {
+          const res = await ask({ title: 'Buchung stornieren', label: 'Grund für die Stornierung (wird dem Buchenden mitgeteilt)', confirmLabel: 'Stornieren', danger: true });
+          if (res === null) return;
+          reason = res;
+        }
         await act(() => post(`/resources/bookings/${b.id}/cancel`, { series: cancel === 'series', reason }), 'Storniert');
         invalidate('/calendar');
         onChanged();
@@ -381,6 +388,7 @@ function ReturnModal({ booking, fields, onClose, onDone }: { booking: Booking; f
 
 function Review({ rows }: { rows: Booking[] }) {
   const act = useAction();
+  const ask = usePrompt();
   if (!rows.length) return <Empty icon="calendar" title="Keine offenen Anfragen" />;
   return (
     <div className="table-wrap"><table className="table">
@@ -393,7 +401,7 @@ function Review({ rows }: { rows: Booking[] }) {
           <td>{b.title || '–'}{b.note && <div className="small muted">{b.note}</div>}</td>
           <td style={{ whiteSpace: 'nowrap' }}>
             <button className="btn sm primary" onClick={async () => { await act(() => post(`/resources/bookings/${b.id}/decide`, { approve: true }), 'Genehmigt'); invalidate('/resources'); }}>Genehmigen</button>{' '}
-            <button className="btn sm danger" onClick={async () => { const note = prompt('Begründung (optional)') ?? ''; await act(() => post(`/resources/bookings/${b.id}/decide`, { approve: false, note }), 'Abgelehnt'); invalidate('/resources'); }}>Ablehnen</button>
+            <button className="btn sm danger" onClick={async () => { const note = await ask({ title: 'Buchungsanfrage ablehnen', label: 'Begründung (optional)', confirmLabel: 'Ablehnen', danger: true }); if (note === null) return; await act(() => post(`/resources/bookings/${b.id}/decide`, { approve: false, note }), 'Abgelehnt'); invalidate('/resources'); }}>Ablehnen</button>
           </td>
         </tr>
       ))}</tbody>

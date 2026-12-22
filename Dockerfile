@@ -15,11 +15,13 @@ RUN pnpm --filter ./server build && pnpm --filter ./web build \
  && pnpm --filter ./server deploy --prod --legacy /out
 
 FROM node:22-alpine
-RUN apk add --no-cache tini wget
+RUN apk add --no-cache tini wget \
+ && mkdir -p /data/files /data/plugins /data/locations /backups /update \
+ && chown -R node:node /data /backups /update
 WORKDIR /app
-COPY --from=build /out/node_modules ./node_modules
-COPY --from=build /app/server/dist ./dist
-COPY --from=build /app/web/dist ./web
+COPY --from=build --chown=node:node /out/node_modules ./node_modules
+COPY --from=build --chown=node:node /app/server/dist ./dist
+COPY --from=build --chown=node:node /app/web/dist ./web
 ENV NODE_ENV=production \
     PORT=3000 \
     WEB_DIST=/app/web \
@@ -27,6 +29,7 @@ ENV NODE_ENV=production \
     BACKUP_DIR=/backups
 VOLUME ["/data/files", "/backups"]
 EXPOSE 3000
+USER node
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1
 ENTRYPOINT ["/sbin/tini", "--"]

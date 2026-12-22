@@ -31,7 +31,7 @@ export const TOOL_LABELS: Record<Tool, string> = {
   inventory: 'Inventar',
   warehouse: 'Lager',
   finance: 'Finanzbuchhaltung',
-  payroll: 'Lohnabrechnung',
+  payroll: 'Lohnvorbereitung (Steuerberater / DATEV)',
   sustainability: 'Nachhaltigkeit',
   studio: 'Eigene Felder',
   bi: 'Auswertungen',
@@ -60,7 +60,11 @@ export const TOOL_ROUTES: [string, Tool][] = [
   ['/cad', 'cad'], ['/pcb', 'pcb'], ['/crm', 'crm'], ['/purchasing', 'purchasing'], ['/calculations', 'calculation'], ['/ai', 'ai'],
   ['/meetings', 'meetings'], ['/phone', 'phone'], ['/forms', 'forms'], ['/board', 'board'], ['/mindmaps', 'mindmap'], ['/knowledge', 'knowledge'],
   ['/inventory', 'inventory'], ['/warehouse', 'warehouse'], ['/finance', 'finance'], ['/payroll', 'payroll'], ['/crm/invoices', 'crm'],
-  ['/maintenance', 'maintenance'],
+  ['/maintenance', 'maintenance'], ['/quality', 'quality'], ['/manufacturing', 'manufacturing'], ['/plm', 'plm'],
+  ['/service', 'service'], ['/helpdesk', 'helpdesk'], ['/contracts', 'contracts'], ['/booking', 'booking'], ['/events', 'events'],
+  ['/expenses', 'expenses'], ['/planning', 'planning'], ['/hr', 'hr'], ['/training', 'training'], ['/fleet', 'fleet'],
+  ['/approvals', 'approvals'], ['/esign', 'esign'], ['/bi', 'bi'], ['/custom-fields', 'studio'], ['/custom-values', 'studio'],
+  ['/sustainability', 'sustainability'],
 ];
 
 /** Anlässe für Benachrichtigungen; jeder Benutzer schaltet sie für AperioPlan und E-Mail einzeln */

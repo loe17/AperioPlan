@@ -22,13 +22,19 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - name: Bauen (eine einzelne Datei, ohne Installation lauffähig)
-        run: dotnet publish cad-bridge/src/AperioPlan.RemoteHelper/AperioPlan.RemoteHelper.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out
+        shell: pwsh
+        run: |
+          dotnet publish cad-bridge/src/AperioPlan.RemoteHelper/AperioPlan.RemoteHelper.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out
+          $h = (Get-FileHash out/AperioPlan-Fernsteuerung.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$h  AperioPlan-Fernsteuerung.exe" | Set-Content -NoNewline out/SHA256SUMS-Fernsteuerung.txt
       - uses: actions/upload-artifact@v4
         with:
           name: AperioPlan-Fernsteuerung
-          path: out/AperioPlan-Fernsteuerung.exe
+          path: |
+            out/AperioPlan-Fernsteuerung.exe
+            out/SHA256SUMS-Fernsteuerung.txt
       - name: An das Release anhängen
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" out/AperioPlan-Fernsteuerung.exe --clobber
+        run: gh release upload "${{ github.event.release.tag_name }}" out/AperioPlan-Fernsteuerung.exe out/SHA256SUMS-Fernsteuerung.txt --clobber

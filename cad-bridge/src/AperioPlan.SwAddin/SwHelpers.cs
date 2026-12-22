@@ -135,10 +135,11 @@ namespace AperioPlan.SwAddin
         {
             if (!File.Exists(a) || !File.Exists(b)) return false;
             if (new FileInfo(a).Length != new FileInfo(b).Length) return false;
-            using (var sha = SHA256.Create())
+            using (var shaA = SHA256.Create())
+            using (var shaB = SHA256.Create())
             using (var fa = File.OpenRead(a))
             using (var fb = File.OpenRead(b))
-                return sha.ComputeHash(fa).SequenceEqual(SHA256.Create().ComputeHash(fb));
+                return shaA.ComputeHash(fa).SequenceEqual(shaB.ComputeHash(fb));
         }
     }
 }

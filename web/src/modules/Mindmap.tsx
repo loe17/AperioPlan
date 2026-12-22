@@ -5,6 +5,7 @@ import { realtime } from '../lib/realtime';
 import { fmtDateTime } from '../lib/format';
 import { Dropdown, useToast } from '../components/ui';
 import { Icon } from '../components/Icon';
+import { safeHref } from '../lib/sanitize';
 import {
   MM_ICONS, MM_PRIORITIES, allNodes, ancestors, clone, contains, countNodes, find, fromFreeMind, fromOutline, iconFor, jpegToPdf, newId, reId,
   toFreeMind, toHtml, toOutline, toText, type MindAttr, type MindNode,
@@ -631,7 +632,7 @@ export function MindmapEditor({ map, onSaved, projectId, focusNode }: { map: { i
                   {n.taskId && <Icon name="check" size={12} />}
                   {n.note && <Icon name="note" size={12} />}
                   {n.reminder && <span title={`Erinnerung ${fmtDateTime(n.reminder)}`} style={{ color: overdue ? 'var(--red)' : undefined, display: 'inline-flex' }}><Icon name="clock" size={12} /></span>}
-                  {n.link && <a href={n.link} target={n.link.startsWith('/') ? undefined : '_blank'} rel="noreferrer" title={n.link} onPointerDown={(e) => e.stopPropagation()} style={{ color: 'inherit', display: 'inline-flex' }}><Icon name="link" size={12} /></a>}
+                  {n.link && safeHref(n.link) && <a href={safeHref(n.link)!} target={n.link.startsWith('/') ? undefined : '_blank'} rel="noreferrer" title={n.link} onPointerDown={(e) => e.stopPropagation()} style={{ color: 'inherit', display: 'inline-flex' }}><Icon name="link" size={12} /></a>}
                   {n.ref && <button className="mm-ref" title={`Gehe zu „${find(data, n.ref)?.node.text ?? ''}“`} onPointerDown={(e) => e.stopPropagation()} onClick={() => jump(n.ref!)}><Icon name="arrow-right" size={12} /></button>}
                 </span>}
                 {folded(n) && <button className="mm-count" style={{ [b.dir > 0 ? 'right' : 'left']: -22 } as React.CSSProperties} onPointerDown={(e) => e.stopPropagation()} onClick={() => toggle(n.id)}>{countNodes(n) - 1}</button>}
@@ -696,7 +697,7 @@ function ContentPanel({ node: n, data, ro, projectId, isRoot, setProp, onJump, o
     <textarea rows={5} readOnly={ro} defaultValue={n.note ?? ''} onBlur={(e) => e.target.value !== (n.note ?? '') && setProp({ note: e.target.value || undefined })} placeholder="Weitere Gedanken, Details …" />
     <label className="small muted">Link (Webseite, E-Mail oder Seite in AperioPlan)</label>
     <input readOnly={ro} defaultValue={n.link ?? ''} placeholder="https://…, mailto:… oder /projects/…" onBlur={(e) => e.target.value !== (n.link ?? '') && setProp({ link: e.target.value.trim() || undefined })} />
-    {n.link && (n.link.startsWith('/') ? <Link to={n.link} className="small">Link öffnen</Link> : <a href={n.link} target="_blank" rel="noreferrer" className="small">Link öffnen</a>)}
+    {n.link && safeHref(n.link) && (n.link.startsWith('/') ? <Link to={n.link} className="small">Link öffnen</Link> : <a href={safeHref(n.link)!} target="_blank" rel="noreferrer" className="small">Link öffnen</a>)}
     <label className="small muted">Verknüpfung zu einem anderen Punkt</label>
     <div className="row" style={{ gap: 4 }}>
       <select disabled={ro} value={n.ref ?? ''} onChange={(e) => setProp({ ref: e.target.value || undefined })}>

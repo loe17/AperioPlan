@@ -4,6 +4,7 @@ import { put } from '../lib/api';
 import { realtime } from '../lib/realtime';
 import { useSession } from '../session';
 import { fmtDate } from '../lib/format';
+import { safeHref } from '../lib/sanitize';
 import { useAction } from '../components/ui';
 
 export type CfEntity = 'project' | 'crm_account' | 'crm_contact' | 'article' | 'asset' | 'ticket' | 'service_job';
@@ -29,7 +30,7 @@ export function CustomFields({ entity, id, readOnly, title = 'Weitere Angaben' }
     if (f.type === 'date') return fmtDate(v);
     if (f.type === 'checkbox') return v ? 'ja' : 'nein';
     if (f.type === 'multiselect') return (v as string[]).join(', ');
-    if (f.type === 'url') return <a href={v} target="_blank" rel="noreferrer">{v}</a>;
+    if (f.type === 'url') { const h = safeHref(String(v)); return h ? <a href={h} target="_blank" rel="noreferrer">{v}</a> : <span>{String(v)}</span>; }
     if (f.type === 'user') return users.find((u) => u.id === v)?.displayName ?? '?';
     return <span style={{ whiteSpace: 'pre-wrap' }}>{String(v)}</span>;
   };

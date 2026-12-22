@@ -57,6 +57,18 @@ export function Kanban({ projectId, tasks, onOpen, canEdit, canManage = false }:
     setLocal((l) => { const c = { ...l }; delete c[task.id]; return c; });
   };
 
+  const moveTaskToCol = async (task: Task, targetKey: string) => {
+    const col = cols.find((c) => c.key === targetKey);
+    if (!col || colOf(task) === targetKey) return;
+    const lastSort = col.items[col.items.length - 1]?.sort;
+    const sort = lastSort === undefined ? 1000 : lastSort + 1000;
+    const columnId = col.custom?.id ?? null;
+    setLocal((l) => ({ ...l, [task.id]: { status: col.status, columnId, sort } }));
+    await act(() => patch(`/tasks/${task.id}`, columnId ? { columnId, sort } : { status: col.status, columnId: null, sort }));
+    invalidate(`/projects/${projectId}/tasks`);
+    setLocal((l) => { const c = { ...l }; delete c[task.id]; return c; });
+  };
+
   /** Eigene Spalte per Ziehen der Überschrift verschieben */
   const dropColumn = async (targetKey: string) => {
     const moving = (custom ?? []).find((c) => c.id === dragCol);
@@ -102,16 +114,26 @@ export function Kanban({ projectId, tasks, onOpen, canEdit, canManage = false }:
                     if (over?.status !== col.key || over.index !== idx) setOver({ status: col.key, index: idx });
                   }}
                   style={over?.status === col.key && dragId && dragId !== task.id ? (over.index === i ? { boxShadow: '0 -3px 0 var(--accent)' } : over.index === i + 1 && i === col.items.length - 1 ? { boxShadow: '0 3px 0 var(--accent)' } : undefined) : undefined}
+                  tabIndex={0}
+                  onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen(task.id); } }}
                   onClick={() => onOpen(task.id)}>
                   <div className="title"><span className="muted mono small">P{task.number}</span> {task.milestone && <Icon name="milestone" className="mr" />}{task.title}</div>
                   <div className="meta">
                     {task.priority !== 'normal' && <Pill tone={PRIORITY_META[task.priority]!.tone}>{t(PRIORITY_META[task.priority]!.label)}</Pill>}
                     {due.text && <span style={{ color: due.tone ? `var(--${due.tone})` : undefined }}><Icon name="calendar" /> {t(due.text)}</span>}
                     {task.assigneeId && <span className="row" style={{ gap: 4 }}><Avatar id={task.assigneeId} name={task.assigneeName} /> {task.assigneeName}{task.teamName ? ` (${task.teamName})` : ''}</span>}
+                    {(task.checklistTotal ?? 0) > 0 && <span title="Checkliste"><Icon name="check-square" /> {task.checklistDone ?? 0}/{task.checklistTotal}</span>}
                     {task.commentCount > 0 && <span><Icon name="chat" /> {task.commentCount}</span>}
                     {task.hoursBooked > 0.05 && <span><Icon name="timer" /> {fmtHours(task.hoursBooked)}</span>}
                     {task.dependsOn.length > 0 && <span title="hat Abhängigkeiten"><Icon name="link" /> {task.dependsOn.length}</span>}
                   </div>
+                  {canEdit && (
+                    <div className="kcard-move" onClick={(e) => e.stopPropagation()}>
+                      <select aria-label="Spalte wechseln" value={col.key} onChange={(e) => void moveTaskToCol(task, e.target.value)}>
+                        {cols.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                      </select>
+                    </div>
+                  )}
                 </div>
               );
             })}

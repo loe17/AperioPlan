@@ -219,11 +219,12 @@ namespace AperioPlan.PcbBridge
             Log(kicad == null ? "Achtung: kicad-cli nicht gefunden – Fertigungsdaten können hier nicht erzeugt werden." : $"KiCad {kicad.Version}: {kicad.Cli}");
             Hello(api, kicad, offerUpdate: true);
 
-            using (var fsw = new FileSystemWatcher(_settings.Workspace) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.DirectoryName })
+            using (var fsw = new FileSystemWatcher(_settings.Workspace) { IncludeSubdirectories = true, InternalBufferSize = 64 * 1024, NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.DirectoryName })
             {
                 fsw.Filters.Add("*.kicad_pro"); fsw.Filters.Add("*.kicad_pcb"); fsw.Filters.Add("*.kicad_sch");
                 FileSystemEventHandler h = (s, e) => Touch(api, Path.GetDirectoryName(e.FullPath), e.FullPath);
                 fsw.Created += h; fsw.Changed += h; fsw.Renamed += (s, e) => Touch(api, Path.GetDirectoryName(e.FullPath), e.FullPath);
+                fsw.Error += (s, e) => Log("Dateisystem-Überwachung meldet Fehler (Pufferüberlauf): " + e.GetException()?.Message);
                 fsw.EnableRaisingEvents = true;
                 // Bestehende Projekte beim Start einmal prüfen
                 foreach (var pro in Directory.EnumerateFiles(_settings.Workspace, "*.kicad_pro", SearchOption.AllDirectories)) Touch(api, Path.GetDirectoryName(pro), pro);
@@ -243,6 +244,7 @@ namespace AperioPlan.PcbBridge
         }
 
         private static readonly ConcurrentDictionary<string, DateTime> LastTouch = new ConcurrentDictionary<string, DateTime>();
+        private static string _cachedUserId;
 
         /// <summary>Datei im Arbeitsbereich geändert: neues Projekt melden oder vor Änderungen ohne Sperre warnen</summary>
         private static void Touch(ApiClient api, string dir, string file)
@@ -251,55 +253,56 @@ namespace AperioPlan.PcbBridge
             var now = DateTime.Now;
             if (LastTouch.TryGetValue(dir, out var last) && now - last < TimeSpan.FromSeconds(10)) return;
             LastTouch[dir] = now;
-            Task.Run(() =>
+            _ = Task.Run(async () =>
             {
                 try
                 {
-                    Thread.Sleep(1500); // KiCad schreibt mehrere Dateien nacheinander
+                    await Task.Delay(1500).ConfigureAwait(false); // KiCad schreibt mehrere Dateien nacheinander
                     if (Kicad.ProjectFile(dir) == null) return;
                     var b = Resolve(api, dir);
-                    if (b == null) { Detected(api, dir); return; }
+                    if (b == null) { await DetectedAsync(api, dir).ConfigureAwait(false); return; }
                     Known[dir] = true;
                     if (file.EndsWith(".kicad_pro")) return;
-                    var me = api.Me();
+                    if (string.IsNullOrEmpty(_cachedUserId)) _cachedUserId = api.Me()?.Str("id");
                     string by = b.Str("checkedOutBy");
                     if (string.IsNullOrEmpty(by)) Log($"Hinweis: {b.Str("fullNumber")} wurde geändert, ist aber nicht ausgecheckt. Bitte „aperio-pcb checkout \"{dir}\"“ – sonst gehen Änderungen beim nächsten Abgleich verloren.");
-                    else if (by != me.Str("id")) Log($"Achtung: {b.Str("fullNumber")} ist von {b.Str("checkedOutByName")} ausgecheckt – Ihre Änderungen können nicht eingecheckt werden.");
+                    else if (by != _cachedUserId) Log($"Achtung: {b.Str("fullNumber")} ist von {b.Str("checkedOutByName")} ausgecheckt – Ihre Änderungen können nicht eingecheckt werden.");
                 }
                 catch (Exception e) { Log("Fehler: " + e.Message); }
             });
         }
 
-        /// <summary>Neues KiCad-Projekt: beim Server melden, Speichermaske im Browser öffnen, auf die Nummer warten</summary>
-        private static void Detected(ApiClient api, string dir)
+        /// <summary>Neues KiCad-Projekt: beim Server melden, Speichermaske im Browser öffnen, auf die Nummer warten (asynchron ohne ThreadPool-Blockade)</summary>
+        private static async Task DetectedAsync(ApiClient api, string dir)
         {
-            if (Pending.ContainsKey(dir)) return;
-            Pending[dir] = DateTime.Now;
-            string name = Path.GetFileNameWithoutExtension(Kicad.ProjectFile(dir));
-            var r = api.Post("/pcb/detected", new Dictionary<string, object> { ["host"] = Host, ["path"] = dir, ["name"] = name });
-            if (r.Bool("dismissed")) { Log($"{name}: wird nicht verwaltet (in AperioPlan abgelehnt)"); return; }
-            string id = r.Str("id");
-            Log($"Neues KiCad-Projekt erkannt: {name} – Speichermaske wird im Browser geöffnet");
-            OpenBrowser(_settings.ServerUrl.TrimEnd('/') + r.Str("url"));
-            var until = DateTime.Now.AddHours(8);
-            while (DateTime.Now < until)
+            if (!Pending.TryAdd(dir, DateTime.Now)) return;
+            try
             {
-                Thread.Sleep(TimeSpan.FromSeconds(5));
-                try
+                string name = Path.GetFileNameWithoutExtension(Kicad.ProjectFile(dir));
+                var r = api.Post("/pcb/detected", new Dictionary<string, object> { ["host"] = Host, ["path"] = dir, ["name"] = name });
+                if (r.Bool("dismissed")) { Log($"{name}: wird nicht verwaltet (in AperioPlan abgelehnt)"); return; }
+                string id = r.Str("id");
+                Log($"Neues KiCad-Projekt erkannt: {name} – Speichermaske wird im Browser geöffnet");
+                OpenBrowser(_settings.ServerUrl.TrimEnd('/') + r.Str("url"));
+                var until = DateTime.Now.AddHours(8);
+                while (DateTime.Now < until)
                 {
-                    var d = api.Get("/pcb/detected/" + id);
-                    if (d.Bool("dismissed")) { Pending.TryRemove(dir, out _); return; }
-                    var b = d.Obj("board");
-                    if (b == null) continue;
-                    Remember(dir, b);
-                    ApplyVariables(dir, d.Obj("textVariables"));
-                    Log($"{name}: Nummer {b.Str("fullNumber")} vergeben und ins Projekt übernommen. Nach dem Bearbeiten: aperio-pcb checkin \"{dir}\"");
-                    Pending.TryRemove(dir, out _);
-                    return;
+                    await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+                    try
+                    {
+                        var d = api.Get("/pcb/detected/" + id);
+                        if (d.Bool("dismissed")) return;
+                        var b = d.Obj("board");
+                        if (b == null) continue;
+                        Remember(dir, b);
+                        ApplyVariables(dir, d.Obj("textVariables"));
+                        Log($"{name}: Nummer {b.Str("fullNumber")} vergeben und ins Projekt übernommen. Nach dem Bearbeiten: aperio-pcb checkin \"{dir}\"");
+                        return;
+                    }
+                    catch (Exception e) { Log("Warte auf Speichermaske: " + e.Message); }
                 }
-                catch (Exception e) { Log("Warte auf Speichermaske: " + e.Message); }
             }
-            Pending.TryRemove(dir, out _);
+            finally { Pending.TryRemove(dir, out _); }
         }
 
         /// <summary>Einen Fertigungsauftrag abarbeiten (alle Formate einer Leiterplatte). true = es gab einen Auftrag.</summary>
@@ -374,22 +377,36 @@ namespace AperioPlan.PcbBridge
             string exe = Environment.ProcessPath ?? throw new InvalidOperationException("Programmpfad unbekannt");
             string dir = Path.GetDirectoryName(exe);
             string url = info.Str("downloadUrl");
-            string pkg = Path.Combine(Path.GetTempPath(), "aperio-pcb-update" + (url.EndsWith(".zip") ? ".zip" : ".tar.gz"));
-            api.Download(url, pkg);
-            string unpack = Path.Combine(Path.GetTempPath(), "aperio-pcb-update");
-            if (Directory.Exists(unpack)) Directory.Delete(unpack, true);
-            if (pkg.EndsWith(".zip")) ZipFile.ExtractToDirectory(pkg, unpack);
-            else { Directory.CreateDirectory(unpack); var r = Kicad.Run("tar", new[] { "-xzf", pkg, "-C", unpack }, null, TimeSpan.FromMinutes(2)); if (r.Code != 0) throw new InvalidOperationException(r.Output); }
-            foreach (var f in Directory.EnumerateFiles(unpack, "*", SearchOption.AllDirectories))
+            string expectedSha = info.Str("sha256");
+            string stage = Path.Combine(Path.GetTempPath(), "aperio-pcb-update-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(stage);
+            try
             {
-                string target = Path.Combine(dir, Path.GetRelativePath(unpack, f));
-                Directory.CreateDirectory(Path.GetDirectoryName(target));
-                // laufende Programmdatei unter Windows nicht überschreibbar → umbenennen, neue daneben legen
-                if (File.Exists(target)) { string old = target + ".alt"; if (File.Exists(old)) File.Delete(old); File.Move(target, old); }
-                File.Copy(f, target);
+                string pkg = Path.Combine(stage, url.EndsWith(".zip") ? "update.zip" : "update.tar.gz");
+                api.Download(url, pkg);
+                if (!string.IsNullOrWhiteSpace(expectedSha))
+                {
+                    using var sha = System.Security.Cryptography.SHA256.Create();
+                    using var fs = File.OpenRead(pkg);
+                    string actual = BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+                    if (!string.Equals(actual, expectedSha.Trim().ToLowerInvariant(), StringComparison.Ordinal))
+                        throw new InvalidOperationException("Prüfsumme (SHA-256) des Update-Pakets stimmt nicht überein – abgebrochen.");
+                }
+                string unpack = Path.Combine(stage, "out");
+                if (pkg.EndsWith(".zip")) ZipFile.ExtractToDirectory(pkg, unpack);
+                else { Directory.CreateDirectory(unpack); var r = Kicad.Run("tar", new[] { "-xzf", pkg, "-C", unpack }, null, TimeSpan.FromMinutes(2)); if (r.Code != 0) throw new InvalidOperationException(r.Output); }
+                foreach (var f in Directory.EnumerateFiles(unpack, "*", SearchOption.AllDirectories))
+                {
+                    string target = Path.Combine(dir, Path.GetRelativePath(unpack, f));
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    // laufende Programmdatei unter Windows nicht überschreibbar → umbenennen, neue daneben legen
+                    if (File.Exists(target)) { string old = target + ".alt"; if (File.Exists(old)) File.Delete(old); File.Move(target, old); }
+                    File.Copy(f, target);
+                }
+                Console.WriteLine($"Version {info.Str("latestVersion")} installiert – wird beim nächsten Start des Wächters aktiv.");
+                return true;
             }
-            Console.WriteLine($"Version {info.Str("latestVersion")} installiert – wird beim nächsten Start des Wächters aktiv.");
-            return true;
+            finally { try { Directory.Delete(stage, true); } catch { } }
         }
 
         private static void OpenBrowser(string url)

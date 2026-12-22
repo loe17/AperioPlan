@@ -23,8 +23,11 @@ export function TaskTable({ tasks, onOpen, showProject }: { tasks: Task[]; onOpe
     return (va > vb ? 1 : va < vb ? -1 : 0) * sort.dir;
   }), [tasks, sort]);
   const th = (key: SortKey, label: string) => (
-    <th className="sortable" onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}>
-      {label}{sort.key === key ? (sort.dir === 1 ? ' ↑' : ' ↓') : ''}
+    <th className="sortable" aria-sort={sort.key === key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}>
+      <button type="button" className="link" style={{ textDecoration: 'none', color: 'inherit', fontWeight: 'inherit' }}
+        onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}>
+        {label}{sort.key === key ? (sort.dir === 1 ? ' ↑' : ' ↓') : ''}
+      </button>
     </th>
   );
   if (!tasks.length) return <Empty icon="list" title="Keine Aufgaben" />;
@@ -39,10 +42,11 @@ export function TaskTable({ tasks, onOpen, showProject }: { tasks: Task[]; onOpe
           {rows.map((x) => {
             const due = relDue(x.status === 'done' ? null : x.dueDate);
             return (
-              <tr key={x.id} className="click" onClick={() => onOpen(x.id)}>
+              <tr key={x.id} className="click" tabIndex={0} onClick={() => onOpen(x.id)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(x.id); } }}>
                 <td className="mono muted">P{x.number}</td>
                 {showProject && <td className="mono small">{x.projectNumber}</td>}
-                <td>{x.milestone && <Icon name="milestone" className="mr" />}{x.title}</td>
+                <td>{x.milestone && <Icon name="milestone" className="mr" />}{x.title}{(x.checklistTotal ?? 0) > 0 && <span className="small muted" style={{ marginLeft: 8 }}><Icon name="check-square" size={12} /> {x.checklistDone ?? 0}/{x.checklistTotal}</span>}</td>
                 <td><StatusPill status={x.status} /></td>
                 <td>{x.priority !== 'normal' ? <Pill tone={PRIORITY_META[x.priority]!.tone}>{t(PRIORITY_META[x.priority]!.label)}</Pill> : <span className="muted">{t('Normal')}</span>}</td>
                 <td>{x.assigneeId ? <span className="row" style={{ gap: 6 }}><Avatar id={x.assigneeId} name={x.assigneeName} />{x.assigneeName}</span> : <span className="muted">–</span>}</td>

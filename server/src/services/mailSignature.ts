@@ -2,17 +2,75 @@
  * E-Mail-Signaturen: eigenes HTML ohne Programmteile, Platzhalter aus dem Benutzerprofil
  * ({Name}, {Position}, {Abteilung}, {Telefon}, {Mobil}, {E-Mail}, {Firma}) und die optionale Firmen-Signatur.
  */
+import sanitizeHtml from 'sanitize-html';
 import type { AppContext } from '../context';
 
-/** Gefährliche Teile aus eingefügtem HTML entfernen; Aussehen (Tabellen, Farben, Bilder) bleibt */
+const SAFE_URL = /^(?:https?:|mailto:|tel:|cid:|data:image\/(?:png|jpeg|jpg|gif|webp);base64,)/i;
+
+/** Gefährliche Teile aus eingefügtem HTML entfernen (Parser-basiert); Aussehen (Tabellen, Farben, Bilder) bleibt */
 export function cleanHtml(html: string): string {
-  let s = html.replace(/<!--[\s\S]*?-->/g, '');
-  s = s.replace(/<(script|style|iframe|object|embed|form|textarea|select|button|noscript|template|svg|math|link|meta|base|frame|frameset|applet)\b[\s\S]*?(<\/\1\s*>|$)/gi, (m, tag: string) => (tag.toLowerCase() === 'style' ? m.replace(/expression\s*\(|@import|javascript:/gi, '') : ''));
-  s = s.replace(/<\/?(script|iframe|object|embed|form|input|textarea|select|button|link|meta|base|frame|frameset|applet)\b[^>]*>/gi, '');
-  s = s.replace(/\s+on[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-  s = s.replace(/\s(href|src|action|background|xlink:href)\s*=\s*("|')?\s*(javascript|vbscript|data:text\/html)[^"'>\s]*("|')?/gi, ' $1="#"');
-  s = s.replace(/expression\s*\(/gi, '(');
-  return s;
+  return sanitizeHtml(html, {
+    allowedTags: [
+      'a', 'b', 'blockquote', 'br', 'caption', 'col', 'colgroup', 'div', 'em', 'font',
+      'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'li', 'ol', 'p', 'pre',
+      's', 'small', 'span', 'strong', 'sub', 'sup', 'table', 'tbody', 'td', 'tfoot',
+      'th', 'thead', 'tr', 'u', 'ul',
+    ],
+    allowedAttributes: {
+      '*': ['style', 'align', 'valign', 'width', 'height', 'cellpadding', 'cellspacing', 'border', 'bgcolor', 'color', 'size', 'face', 'colspan', 'rowspan', 'dir'],
+      a: ['href', 'title', 'target', 'rel', 'style'],
+      img: ['src', 'alt', 'title', 'width', 'height', 'style'],
+    },
+    allowedSchemes: ['http', 'https', 'mailto', 'tel', 'cid', 'data'],
+    allowedSchemesAppliedToAttributes: ['href', 'src'],
+    disallowedTagsMode: 'discard',
+    transformTags: {
+      a: (tagName, attribs) => {
+        const href = (attribs.href ?? '').trim();
+        const safe = SAFE_URL.test(href) && !/^data:/i.test(href);
+        return { tagName, attribs: { ...attribs, href: safe ? href : '#', rel: 'noopener noreferrer' } };
+      },
+      img: (tagName, attribs) => {
+        const src = (attribs.src ?? '').trim();
+        if (!SAFE_URL.test(src)) return { tagName: 'span', attribs: {} };
+        return { tagName, attribs };
+      },
+    },
+    allowedStyles: {
+      '*': {
+        color: [/^#[0-9a-f]{3,8}$/i, /^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/i, /^[a-z]+$/i],
+        'background-color': [/^#[0-9a-f]{3,8}$/i, /^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/i, /^[a-z]+$/i],
+        'font-family': [/^[a-z0-9 ,'"-]+$/i],
+        'font-size': [/^\d+(?:\.\d+)?(?:px|pt|em|rem|%)$/],
+        'font-weight': [/^(?:normal|bold|bolder|lighter|[1-9]00)$/],
+        'font-style': [/^(?:normal|italic|oblique)$/],
+        'text-decoration': [/^(?:none|underline|line-through)$/],
+        'text-align': [/^(?:left|right|center|justify)$/],
+        'line-height': [/^\d+(?:\.\d+)?(?:px|pt|em|rem|%)?$/],
+        margin: [/^-?\d+(?:\.\d+)?(?:px|pt|em|rem|%)?(?:\s+-?\d+(?:\.\d+)?(?:px|pt|em|rem|%)?){0,3}$/],
+        'margin-top': [/^-?\d+(?:\.\d+)?(?:px|pt|em|rem|%)?$/],
+        'margin-bottom': [/^-?\d+(?:\.\d+)?(?:px|pt|em|rem|%)?$/],
+        'margin-left': [/^-?\d+(?:\.\d+)?(?:px|pt|em|rem|%)?$/],
+        'margin-right': [/^-?\d+(?:\.\d+)?(?:px|pt|em|rem|%)?$/],
+        padding: [/^\d+(?:\.\d+)?(?:px|pt|em|rem|%)?(?:\s+\d+(?:\.\d+)?(?:px|pt|em|rem|%)?){0,3}$/],
+        'padding-top': [/^\d+(?:\.\d+)?(?:px|pt|em|rem|%)?$/],
+        'padding-bottom': [/^\d+(?:\.\d+)?(?:px|pt|em|rem|%)?$/],
+        'padding-left': [/^\d+(?:\.\d+)?(?:px|pt|em|rem|%)?$/],
+        'padding-right': [/^\d+(?:\.\d+)?(?:px|pt|em|rem|%)?$/],
+        border: [/^[\w\s.#(),-]+$/],
+        'border-top': [/^[\w\s.#(),-]+$/],
+        'border-bottom': [/^[\w\s.#(),-]+$/],
+        'border-left': [/^[\w\s.#(),-]+$/],
+        'border-right': [/^[\w\s.#(),-]+$/],
+        'border-collapse': [/^(?:collapse|separate)$/],
+        width: [/^\d+(?:\.\d+)?(?:px|pt|em|rem|%)$/],
+        'max-width': [/^\d+(?:\.\d+)?(?:px|pt|em|rem|%)$/],
+        height: [/^\d+(?:\.\d+)?(?:px|pt|em|rem|%|auto)$/],
+        'vertical-align': [/^(?:top|middle|bottom|baseline)$/],
+        display: [/^(?:block|inline|inline-block|table|table-row|table-cell)$/],
+      },
+    },
+  });
 }
 
 export interface SigFields { name: string; firstName: string; lastName: string; position: string; department: string; phone: string; mobile: string; email: string; company: string }

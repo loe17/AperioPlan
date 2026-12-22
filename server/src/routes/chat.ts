@@ -3,6 +3,7 @@
  * Nachrichten laufen in Echtzeit über den WebSocket-Kanal chat:<id>; Anrufe signalisieren über call:<id>.
  */
 import type { FastifyInstance } from 'fastify';
+import { createHmac } from 'node:crypto';
 import { posix } from 'node:path';
 import type { AppContext } from '../context';
 import { z, parse, idParam, patchSchema } from '../lib/validate';
@@ -338,6 +339,12 @@ export default async function chatRoutes(app: FastifyInstance, ctx: AppContext) 
 
 export function iceServers(ctx: AppContext) {
   const list: { urls: string | string[]; username?: string; credential?: string }[] = [];
-  if (ctx.config.turnUrls.length) list.push({ urls: ctx.config.turnUrls, username: 'aperio', credential: process.env.TURN_PASSWORD ?? 'aperio' });
+  if (ctx.config.turnUrls.length && ctx.config.turnSecret) {
+    // Zeitlich begrenzte Coturn-Zugangsdaten (--use-auth-secret, 12 Stunden gültig)
+    const exp = Math.floor(Date.now() / 1000) + 12 * 3600;
+    const username = `${exp}:aperio`;
+    const credential = createHmac('sha1', ctx.config.turnSecret).update(username).digest('base64');
+    list.push({ urls: ctx.config.turnUrls, username, credential });
+  }
   return list;
 }

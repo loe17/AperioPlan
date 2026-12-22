@@ -12,11 +12,13 @@ namespace AperioPlan.Core
     /// </summary>
     public static class Json
     {
+        private const int MaxDepth = 64;
+
         public static object Parse(string text)
         {
             if (string.IsNullOrWhiteSpace(text)) return null;
             int i = 0;
-            var v = ReadValue(text, ref i);
+            var v = ReadValue(text, ref i, 0);
             SkipWs(text, ref i);
             if (i < text.Length) throw new FormatException("Unerwartete Zeichen am Ende der JSON-Daten");
             return v;
@@ -37,13 +39,14 @@ namespace AperioPlan.Core
             while (i < s.Length && char.IsWhiteSpace(s[i])) i++;
         }
 
-        private static object ReadValue(string s, ref int i)
+        private static object ReadValue(string s, ref int i, int depth)
         {
+            if (depth > MaxDepth) throw new FormatException("JSON-Verschachtelungstiefe überschritten");
             SkipWs(s, ref i);
             if (i >= s.Length) throw new FormatException("Unerwartetes Ende der JSON-Daten");
             char c = s[i];
-            if (c == '{') return ReadObject(s, ref i);
-            if (c == '[') return ReadArray(s, ref i);
+            if (c == '{') return ReadObject(s, ref i, depth + 1);
+            if (c == '[') return ReadArray(s, ref i, depth + 1);
             if (c == '"') return ReadString(s, ref i);
             if (c == 't' && Match(s, ref i, "true")) return true;
             if (c == 'f' && Match(s, ref i, "false")) return false;
@@ -53,12 +56,12 @@ namespace AperioPlan.Core
 
         private static bool Match(string s, ref int i, string word)
         {
-            if (string.CompareOrdinal(s, i, word, 0, word.Length) != 0) throw new FormatException("Ungültiges JSON bei Position " + i);
+            if (i + word.Length > s.Length || string.CompareOrdinal(s, i, word, 0, word.Length) != 0) throw new FormatException("Ungültiges JSON bei Position " + i);
             i += word.Length;
             return true;
         }
 
-        private static Dictionary<string, object> ReadObject(string s, ref int i)
+        private static Dictionary<string, object> ReadObject(string s, ref int i, int depth)
         {
             var d = new Dictionary<string, object>(StringComparer.Ordinal);
             i++; // {
@@ -67,19 +70,21 @@ namespace AperioPlan.Core
             while (true)
             {
                 SkipWs(s, ref i);
+                if (i >= s.Length) throw new FormatException("Unerwartetes Ende im JSON-Objekt");
                 string key = ReadString(s, ref i);
                 SkipWs(s, ref i);
-                if (s[i] != ':') throw new FormatException("':' erwartet bei Position " + i);
+                if (i >= s.Length || s[i] != ':') throw new FormatException("':' erwartet bei Position " + i);
                 i++;
-                d[key] = ReadValue(s, ref i);
+                d[key] = ReadValue(s, ref i, depth);
                 SkipWs(s, ref i);
+                if (i >= s.Length) throw new FormatException("',' oder '}' erwartet bei Position " + i);
                 if (s[i] == ',') { i++; continue; }
                 if (s[i] == '}') { i++; return d; }
                 throw new FormatException("',' oder '}' erwartet bei Position " + i);
             }
         }
 
-        private static List<object> ReadArray(string s, ref int i)
+        private static List<object> ReadArray(string s, ref int i, int depth)
         {
             var list = new List<object>();
             i++; // [
@@ -87,8 +92,9 @@ namespace AperioPlan.Core
             if (i < s.Length && s[i] == ']') { i++; return list; }
             while (true)
             {
-                list.Add(ReadValue(s, ref i));
+                list.Add(ReadValue(s, ref i, depth));
                 SkipWs(s, ref i);
+                if (i >= s.Length) throw new FormatException("',' oder ']' erwartet bei Position " + i);
                 if (s[i] == ',') { i++; continue; }
                 if (s[i] == ']') { i++; return list; }
                 throw new FormatException("',' oder ']' erwartet bei Position " + i);
@@ -97,7 +103,7 @@ namespace AperioPlan.Core
 
         private static string ReadString(string s, ref int i)
         {
-            if (s[i] != '"') throw new FormatException("Zeichenkette erwartet bei Position " + i);
+            if (i >= s.Length || s[i] != '"') throw new FormatException("Zeichenkette erwartet bei Position " + i);
             i++;
             var sb = new StringBuilder();
             while (i < s.Length)
@@ -105,6 +111,7 @@ namespace AperioPlan.Core
                 char c = s[i++];
                 if (c == '"') return sb.ToString();
                 if (c != '\\') { sb.Append(c); continue; }
+                if (i >= s.Length) throw new FormatException("Unvollständige Escape-Sequenz");
                 char e = s[i++];
                 switch (e)
                 {
@@ -117,6 +124,7 @@ namespace AperioPlan.Core
                     case 'r': sb.Append('\r'); break;
                     case 't': sb.Append('\t'); break;
                     case 'u':
+                        if (i + 4 > s.Length) throw new FormatException("Unvollständige Unicode-Escape-Sequenz");
                         sb.Append((char)Convert.ToInt32(s.Substring(i, 4), 16));
                         i += 4;
                         break;
@@ -129,11 +137,30 @@ namespace AperioPlan.Core
         private static object ReadNumber(string s, ref int i)
         {
             int start = i;
-            while (i < s.Length && "+-0123456789.eE".IndexOf(s[i]) >= 0) i++;
+            if (i < s.Length && s[i] == '-') i++;
+            int digitsStart = i;
+            if (i < s.Length && s[i] == '0') i++;
+            else while (i < s.Length && s[i] >= '0' && s[i] <= '9') i++;
+            if (i == digitsStart) throw new FormatException("Ungültige Zahl bei Position " + start);
+            if (i < s.Length && s[i] == '.')
+            {
+                i++;
+                int fracStart = i;
+                while (i < s.Length && s[i] >= '0' && s[i] <= '9') i++;
+                if (i == fracStart) throw new FormatException("Ungültige Dezimalzahl bei Position " + start);
+            }
+            if (i < s.Length && (s[i] == 'e' || s[i] == 'E'))
+            {
+                i++;
+                if (i < s.Length && (s[i] == '+' || s[i] == '-')) i++;
+                int expStart = i;
+                while (i < s.Length && s[i] >= '0' && s[i] <= '9') i++;
+                if (i == expStart) throw new FormatException("Ungültiger Exponent bei Position " + start);
+            }
             string n = s.Substring(start, i - start);
-            if (n.Length == 0) throw new FormatException("Ungültiges JSON bei Position " + start);
             if (n.IndexOfAny(new[] { '.', 'e', 'E' }) < 0 && long.TryParse(n, NumberStyles.Integer, CultureInfo.InvariantCulture, out long l)) return l;
-            return double.Parse(n, NumberStyles.Float, CultureInfo.InvariantCulture);
+            if (double.TryParse(n, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && !double.IsInfinity(d) && !double.IsNaN(d)) return d;
+            throw new FormatException("Ungültige Zahl bei Position " + start);
         }
 
         // ------------------------------------------------------------ Schreiben
@@ -146,8 +173,8 @@ namespace AperioPlan.Core
                 case bool b: sb.Append(b ? "true" : "false"); return;
                 case int n: sb.Append(n.ToString(CultureInfo.InvariantCulture)); return;
                 case long n: sb.Append(n.ToString(CultureInfo.InvariantCulture)); return;
-                case double d: sb.Append(d.ToString("R", CultureInfo.InvariantCulture)); return;
-                case float f: sb.Append(f.ToString("R", CultureInfo.InvariantCulture)); return;
+                case double d: sb.Append(double.IsNaN(d) || double.IsInfinity(d) ? "null" : d.ToString("R", CultureInfo.InvariantCulture)); return;
+                case float f: sb.Append(float.IsNaN(f) || float.IsInfinity(f) ? "null" : f.ToString("R", CultureInfo.InvariantCulture)); return;
                 case decimal m: sb.Append(m.ToString(CultureInfo.InvariantCulture)); return;
                 case DateTime dt: WriteString(sb, dt.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture)); return;
                 case IDictionary dict:

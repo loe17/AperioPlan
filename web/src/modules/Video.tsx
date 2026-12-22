@@ -23,7 +23,7 @@ export const REMOTE_HELPER_URL = 'https://github.com/loe17/AperioPlan/releases/l
  * Die Signalisierung läuft über den WebSocket-Kanal call:<channelId>.
  */
 export function VideoCall({ channelId, title, onClose, guest }: { channelId: string; title: string; onClose: () => void; guest?: GuestInfo }) {
-  const { me, users } = useSession();
+  const { me, users, settings } = useSession();
   const selfId = guest ? guest.guest : me!.id;
   const selfName = guest ? guest.name : me!.displayName;
   const [names, setNames] = useState<Record<string, string>>({});
@@ -72,7 +72,11 @@ export function VideoCall({ channelId, title, onClose, guest }: { channelId: str
   const createPeer = (userId: string) => {
     let pc = peers.current.get(userId);
     if (pc) return pc;
-    pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, ...iceRef.current] });
+    const customStun = (settings?.stunUrls ?? []).filter(Boolean).map((u) => ({ urls: u }));
+    const fallbackStun = !settings?.offlineMode && customStun.length === 0 && iceRef.current.length === 0
+      ? [{ urls: 'stun:stun.l.google.com:19302' }]
+      : [];
+    pc = new RTCPeerConnection({ iceServers: [...customStun, ...iceRef.current, ...fallbackStun] });
     peers.current.set(userId, pc);
     localRef.current?.getAudioTracks().forEach((t) => pc!.addTrack(t, localRef.current!));
     const v = outgoingVideo();

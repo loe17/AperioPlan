@@ -182,15 +182,23 @@ export default async function userRoutes(app: FastifyInstance, ctx: AppContext) 
   // ------------------------------------------------ API-Schlüssel (z. B. für den CAD-Wächter)
   app.get('/me/tokens', async (req) => {
     const u = requireUser(req);
-    return sql`select id, name, created_at as "createdAt", last_used_at as "lastUsedAt" from api_tokens where user_id = ${u.id} order by created_at desc`;
+    return sql`select id, name, scopes, expires_at as "expiresAt", created_at as "createdAt", last_used_at as "lastUsedAt"
+      from api_tokens where user_id = ${u.id} order by created_at desc`;
   });
   app.post('/me/tokens', async (req) => {
     const u = requireUser(req);
-    const b = parse(z.object({ name: z.string().trim().min(1).max(80) }), req.body);
+    const b = parse(z.object({
+      name: z.string().trim().min(1).max(80),
+      scopes: z.array(z.enum(['cad', 'pcb', 'remote-helper', 'read'])).default([]),
+      expiresInDays: z.number().int().min(1).max(3650).nullable().optional(),
+    }), req.body);
     const token = `ap_${randomToken(32)}`;
-    const [row] = await sql`insert into api_tokens (user_id, name, token_hash) values (${u.id}, ${b.name}, ${sha256(token)}) returning id`;
-    await audit(sql, u, { action: 'token.create', entityType: 'api_token', entityId: row!.id, summary: `API-Schlüssel "${b.name}" erstellt` });
-    return { id: row!.id, token };
+    const scopes = [...new Set(b.scopes)];
+    const expiresAt = b.expiresInDays ? new Date(Date.now() + b.expiresInDays * 86_400_000) : null;
+    const [row] = await sql`insert into api_tokens (user_id, name, token_hash, scopes, expires_at)
+      values (${u.id}, ${b.name}, ${sha256(token)}, ${scopes}, ${expiresAt}) returning id`;
+    await audit(sql, u, { action: 'token.create', entityType: 'api_token', entityId: row!.id, summary: `API-Schlüssel "${b.name}" erstellt${scopes.length ? ` (${scopes.join(', ')})` : ''}` });
+    return { id: row!.id, token, scopes, expiresAt };
   });
   app.delete('/me/tokens/:id', async (req) => {
     const u = requireUser(req);

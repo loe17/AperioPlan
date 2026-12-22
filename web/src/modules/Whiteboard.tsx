@@ -3,6 +3,7 @@ import { get, post, put, del, invalidate } from '../lib/api';
 import { useApi } from '../lib/hooks';
 import { realtime } from '../lib/realtime';
 import { Confirm, Empty, useAction } from '../components/ui';
+import { usePrompt } from '../components/PromptModal';
 import { Icon } from '../components/Icon';
 
 type Tool = 'select' | 'note' | 'rect' | 'ellipse' | 'arrow' | 'pen' | 'text';
@@ -20,6 +21,7 @@ export function Whiteboards({ projectId, canEdit }: { projectId: string; canEdit
   const { data: boards } = useApi<{ id: string; name: string }[]>(`/projects/${projectId}/whiteboards`);
   const [active, setActive] = useState<string | null>(null);
   const act = useAction();
+  const ask = usePrompt();
   useEffect(() => { if (!active && boards?.length) setActive(boards[0]!.id); }, [boards, active]);
   const [confirm, setConfirm] = useState(false);
 
@@ -28,9 +30,9 @@ export function Whiteboards({ projectId, canEdit }: { projectId: string; canEdit
       <div className="toolbar">
         {boards?.map((b) => <button key={b.id} className={`btn sm ${active === b.id ? 'primary' : ''}`} onClick={() => setActive(b.id)}>{b.name}</button>)}
         {canEdit && <button className="btn sm" onClick={async () => {
-          const name = prompt('Name des Whiteboards', 'Skizze');
-          if (!name) return;
-          const w = await act(() => post(`/projects/${projectId}/whiteboards`, { name }));
+          const name = await ask({ title: 'Neues Whiteboard', label: 'Name des Whiteboards', defaultValue: 'Skizze', required: true, confirmLabel: 'Anlegen' });
+          if (!name?.trim()) return;
+          const w = await act(() => post(`/projects/${projectId}/whiteboards`, { name: name.trim() }));
           invalidate(`/projects/${projectId}/whiteboards`);
           if (w) setActive(w.id);
         }}>＋ Neues Whiteboard</button>}
@@ -150,14 +152,22 @@ function Board({ id, projectId, canEdit }: { id: string; projectId: string; canE
     action.current = { kind: 'resize', sx: p.x, sy: p.y, ox: 0, oy: 0, id: it.id, orig: it };
   };
 
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (editing || !selected || !canEdit) return;
-      if (e.key === 'Delete' || e.key === 'Backspace') commit(items.filter((i) => i.id !== selected));
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        commit(itemsRef.current.filter((i) => i.id !== selected));
+        setSelected(null);
+      }
     };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  });
+  }, [editing, selected, canEdit]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onWheel = (e: React.WheelEvent) => {
     const r = svgRef.current!.getBoundingClientRect();

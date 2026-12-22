@@ -78,7 +78,7 @@ Alle Endpunkte liegen unter `/api`. Authentifizierung entweder per Sitzungs-Cook
 curl -H "Authorization: Bearer ap_…" https://plan.firma.de/api/projects
 ```
 
-API-Schlüssel erzeugt jeder Benutzer unter **Einstellungen → API-Schlüssel**; sie haben dieselben Rechte wie der Benutzer.
+API-Schlüssel erzeugt jeder Benutzer unter **Einstellungen → API-Schlüssel**. Optional lassen sich der Zugriff auf einzelne Bereiche (`cad`, `pcb`, `remote-helper`, `read`) und eine Gültigkeitsdauer einschränken.
 
 Wichtige Endpunkte (Auswahl):
 
@@ -171,6 +171,7 @@ Ein Plugin ist ein Ordner im Plugin-Verzeichnis (`data/plugins/<id>/`, im Docker
   "name": "Stückzahlen-Planung",
   "version": "1.0.0",
   "description": "…",
+  "permissions": ["projects:read", "tasks:read"],
   "projectTab": { "label": "Stückzahlen", "icon": "chart", "entry": "index.html" },
   "page": { "label": "Stückzahlen", "icon": "chart", "entry": "seite.html" }
 }
@@ -180,7 +181,7 @@ Ein Plugin ist ein Ordner im Plugin-Verzeichnis (`data/plugins/<id>/`, im Docker
 * `icon` ist der Name eines Symbols aus dem AperioPlan-Symbolsatz (siehe „Symbole“).
 * Der Administrator aktiviert Plugins unter **Einstellungen → Erweiterungen**.
 * `projectTab` fügt jedem Projekt einen Reiter hinzu; die Seite wird mit `?projectId=…&projectNumber=…` aufgerufen.
-* Plugins laufen unter derselben Adresse und nutzen die REST-API mit der Sitzung des angemeldeten Benutzers – sie sehen also genau das, was der Benutzer sehen darf.
+* **Isolierung (Sandbox):** Plugins laufen in einem isolierten `<iframe sandbox="allow-scripts allow-forms allow-downloads">` (ohne `allow-same-origin` und ohne direkten Cookie-Zugriff) über signierte Asset-Tokens (`/plugins/t/:token/:id/*`). API-Aufrufe über `AperioPlan.api(...)` (`/plugin-sdk.js`) laufen per `postMessage`-RPC über `PluginFrame` gegen eine explizite `permissions`-Freigabeliste (`projects:read`, `tasks:read`, `tasks:write`, `cad:read`, `crm:read`, `warehouse:read`, `time:read`, `users:read`) sowie die eigene Plugin-Datenablage (`/plugin-data/<id>/*`).
 
 Ein vollständiges Beispiel liegt in `docs/plugins/beispiel/`.
 
@@ -206,4 +207,4 @@ Der Umwandlungsdienst `cad-bridge/src/AperioPlan.ViewConverter` spricht die CAD-
 
 ## Mehrsprachigkeit
 
-Deutsch ist die Ausgangssprache der Oberfläche. Weitere Sprachen sind einfache Sprachdateien in `web/src/i18n/` (Objekt „deutscher Text“ → Übersetzung) und werden in `web/src/i18n/index.tsx` unter `LANGUAGES` eingetragen. Fehlende Übersetzungen fallen auf Deutsch zurück.
+Deutsch ist die vollständig gepflegte Ausgangssprache der Oberfläche; Englisch befindet sich in Vorbereitung (teilweise übersetzt). Weitere Sprachen sind einfache Sprachdateien in `web/src/i18n/` (Objekt „deutscher Text“ → Übersetzung) und werden in `web/src/i18n/index.tsx` unter `LANGUAGES` eingetragen. Fehlende Übersetzungen fallen auf Deutsch zurück.

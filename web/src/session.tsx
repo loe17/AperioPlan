@@ -1,6 +1,7 @@
 import { MODULE_TOOL, isLegacyModule } from '@aperio/shared';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { get, invalidate, setUnauthorizedHandler } from './lib/api';
+import { ApiError, get, invalidate, setUnauthorizedHandler } from './lib/api';
+import { clearApiCache } from './lib/hooks';
 import { setAvatarVersions } from './lib/avatars';
 import { realtime } from './lib/realtime';
 
@@ -53,12 +54,17 @@ export interface PublicSettings {
   aiEnabled: boolean;
   mailEnabled: boolean;
   officeEnabled: boolean;
+  offlineMode?: boolean;
+  oidcEnabled?: boolean;
+  oidcLabel?: string;
   turnUrls: string[];
+  stunUrls?: string[];
 }
 
 interface SessionValue {
   me: Me | null;
   loading: boolean;
+  connectionError: string | null;
   settings: PublicSettings | null;
   users: UserLite[];
   teams: TeamLite[];
@@ -100,6 +106,7 @@ function applyTheme(t: 'system' | 'light' | 'dark') {
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
   const [settings, setSettings] = useState<PublicSettings | null>(null);
   const [users, setUsers] = useState<UserLite[]>([]);
   const [teams, setTeams] = useState<TeamLite[]>([]);
@@ -116,6 +123,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const m = await get<Me>('/auth/me');
+      setConnectionError(null);
       setMe(m);
       setAvatarVersions([m]);
       if (m.theme && m.theme !== theme) { setThemeState(m.theme); applyTheme(m.theme); }
@@ -124,9 +132,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         realtime.start();
       }
       return true;
-    } catch {
-      setMe(null);
-      realtime.stop();
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        setConnectionError(null);
+        setMe(null);
+        clearApiCache();
+        realtime.stop();
+        return false;
+      }
+      // Vorübergehender Netzwerk- oder Serverfehler: Sitzung nicht verwerfen
+      setConnectionError(e instanceof Error ? e.message : 'Verbindung zum Server unterbrochen');
       return false;
     } finally {
       setLoading(false);
@@ -134,7 +149,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [refreshLists]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    setUnauthorizedHandler(() => { setMe(null); realtime.stop(); });
+    setUnauthorizedHandler(() => { setMe(null); clearApiCache(); realtime.stop(); });
     void refresh();
   }, [refresh]);
 
@@ -170,5 +185,5 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (me) void fetch('/api/me', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ theme: t }) });
   };
 
-  return <Ctx.Provider value={{ me, loading, settings, users, teams, refresh, refreshLists, setTheme, theme }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ me, loading, connectionError, settings, users, teams, refresh, refreshLists, setTheme, theme }}>{children}</Ctx.Provider>;
 }

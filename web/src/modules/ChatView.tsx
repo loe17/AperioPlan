@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { get, post, del, upload, invalidate } from '../lib/api';
 import { useApi } from '../lib/hooks';
@@ -6,10 +6,11 @@ import { realtime } from '../lib/realtime';
 import { useSession } from '../session';
 import { fmtBytes, fmtDateTime, fmtTime } from '../lib/format';
 import { Avatar, Empty, useAction } from '../components/ui';
-import { VideoCall } from './Video';
 import { Icon } from '../components/Icon';
 import { MentionInput } from '../components/MentionInput';
 import { EMOJI_CATEGORIES, QUICK_REACTIONS } from '../lib/emojiData';
+
+const VideoCall = lazy(() => import('./Video').then((m) => ({ default: m.VideoCall })));
 
 export interface CallMeta { callId: string; startedAt: string; endedAt: string; durationSec: number; participants: { id: string; name: string }[]; messageCount: number }
 export interface Message {
@@ -126,7 +127,7 @@ export function ChatView({ channelId, title, height = 'calc(100vh - 48px)', subt
                   {m.deletedAt ? <div className="body muted small">Nachricht gelöscht</div> : <div className="body">{renderBody(m.body)}</div>}
                   {!m.deletedAt && m.attachments?.map((a) => (
                     <a key={a.fileId} href={`/api/files/${a.fileId}/download${/\.(png|jpe?g|gif|webp)$/i.test(a.name) ? '?inline=1' : ''}`} target="_blank" rel="noreferrer" className="card row" style={{ display: 'inline-flex', padding: '6px 10px', marginTop: 4, marginRight: 6 }}>
-                      {/\.(png|jpe?g|gif|webp)$/i.test(a.name) ? <img src={`/api/files/${a.fileId}/download?inline=1`} style={{ maxHeight: 160, maxWidth: 260, borderRadius: 6 }} /> : <><Icon name="paperclip" /> {a.name} <span className="muted small">{fmtBytes(a.size)}</span></>}
+                      {/\.(png|jpe?g|gif|webp)$/i.test(a.name) ? <img src={`/api/files/${a.fileId}/download?inline=1`} alt={a.name} style={{ maxHeight: 160, maxWidth: 260, borderRadius: 6 }} /> : <><Icon name="paperclip" /> {a.name} <span className="muted small">{fmtBytes(a.size)}</span></>}
                     </a>
                   ))}
                   {grouped_reactions.length > 0 && (
@@ -166,7 +167,7 @@ export function ChatView({ channelId, title, height = 'calc(100vh - 48px)', subt
         <button className="btn primary" disabled={!text.trim()} onClick={send}>Senden</button>
       </div>
       {emoji && <EmojiPicker onClose={() => setEmoji(null)} onPick={(e) => { if (emoji.forMsg) void react(emoji.forMsg, e); else setText((t) => t + e); setEmoji(null); }} />}
-      {call && <VideoCall channelId={channelId} title={title} onClose={() => setCall(false)} />}
+      {call && <Suspense fallback={null}><VideoCall channelId={channelId} title={title} onClose={() => setCall(false)} /></Suspense>}
     </div>
   );
 }
@@ -258,7 +259,7 @@ export function IncomingCalls() {
             <button className="btn" onClick={() => setIncoming(null)}>Ablehnen</button>
           </div>
         </div>, document.body)}
-      {joined && <VideoCall channelId={joined.channelId} title={joined.title} onClose={() => setJoined(null)} />}
+      {joined && <Suspense fallback={null}><VideoCall channelId={joined.channelId} title={joined.title} onClose={() => setJoined(null)} /></Suspense>}
     </>
   );
 }

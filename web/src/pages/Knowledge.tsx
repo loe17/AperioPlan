@@ -27,6 +27,7 @@ export default function KnowledgePage() {
   const { data: tree, reload } = useApi<TreeItem[]>('/knowledge/tree');
   const [open, setOpen] = useLocalState<string[]>('aperio-kb-open', []);
   const [search, setSearch] = useState('');
+  const [sideOpen, setSideOpen] = useState(false);
   const { me } = useSession();
   useEffect(() => realtime.subscribe('global', (e) => { if (e === 'kb.changed') void reload(); }), [reload]);
 
@@ -45,12 +46,16 @@ export default function KnowledgePage() {
   }, [act, nav, open, reload, setOpen]);
 
   return (
-    <div className="kb-layout">
+    <div className={`kb-layout ${sideOpen ? 'side-open' : ''}`}>
       <aside className="kb-side">
+        <div className="row mobile-only" style={{ marginBottom: 8 }}>
+          <b className="grow">Seitenbaum</b>
+          <button type="button" className="btn ghost sm" onClick={() => setSideOpen(false)}><Icon name="x" /></button>
+        </div>
         <div className="kb-search"><Icon name="search" size={14} /><input placeholder="Wissen durchsuchen …" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
-        {search.trim() ? <SearchResults q={search.trim()} onPick={() => setSearch('')} /> : <>
-          <Link to="/knowledge" className={`kb-row top ${!id ? 'on' : ''}`}><span className="kb-ico"><Icon name="home" size={15} /></span>Startseite</Link>
-          {tree && tree.some((t) => t.favorite) && <Section label="Favoriten">{tree.filter((t) => t.favorite).map((t) => <Link key={t.id} to={`/knowledge/${t.id}`} className={`kb-row ${id === t.id ? 'on' : ''}`}><span className="kb-ico"><KbIcon v={t.icon} /></span><span className="kb-title">{title(t)}</span></Link>)}</Section>}
+        {search.trim() ? <SearchResults q={search.trim()} onPick={() => { setSearch(''); setSideOpen(false); }} /> : <>
+          <Link to="/knowledge" onClick={() => setSideOpen(false)} className={`kb-row top ${!id ? 'on' : ''}`}><span className="kb-ico"><Icon name="home" size={15} /></span>Startseite</Link>
+          {tree && tree.some((t) => t.favorite) && <Section label="Favoriten">{tree.filter((t) => t.favorite).map((t) => <Link key={t.id} to={`/knowledge/${t.id}`} onClick={() => setSideOpen(false)} className={`kb-row ${id === t.id ? 'on' : ''}`}><span className="kb-ico"><KbIcon v={t.icon} /></span><span className="kb-title">{title(t)}</span></Link>)}</Section>}
           {(['workspace', 'shared', 'private'] as KbScope[]).map((scope) => {
             const roots = (tree ?? []).filter((t) => t.scope === scope && !t.parentId);
             if (scope === 'shared' && !roots.length) return null;
@@ -61,12 +66,15 @@ export default function KnowledgePage() {
               </Section>
             );
           })}
-          <Link to="/knowledge/trash" className={`kb-row top ${id === 'trash' ? 'on' : ''}`} style={{ marginTop: 8 }}><span className="kb-ico"><Icon name="trash" size={15} /></span>Papierkorb</Link>
+          <Link to="/knowledge/trash" onClick={() => setSideOpen(false)} className={`kb-row top ${id === 'trash' ? 'on' : ''}`} style={{ marginTop: 8 }}><span className="kb-ico"><Icon name="trash" size={15} /></span>Papierkorb</Link>
         </>}
       </aside>
-      <main className="kb-main">
+      <div className="kb-main">
+        <div className="mobile-only" style={{ padding: '8px 16px 0' }}>
+          <button type="button" className="btn sm" onClick={() => setSideOpen(!sideOpen)}><Icon name="menu" /> Seitenbaum</button>
+        </div>
         {!id ? <Home onCreate={create} /> : id === 'trash' ? <Trash onChanged={reload} /> : <Article key={id} id={id} tree={tree ?? []} onCreate={create} onChanged={reload} meId={me?.id ?? ''} />}
-      </main>
+      </div>
     </div>
   );
 }

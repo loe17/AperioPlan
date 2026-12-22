@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { Field, useAction } from '../components/ui';
 import { Icon } from '../components/Icon';
-import { useAdminSettings } from './Settings';
+import { useAdminSettings } from '../lib/hooks';
 import { SignatureEditor } from '../modules/mail/MailSignatures';
 
 export function MailSignatureSettings() {

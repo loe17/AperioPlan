@@ -139,9 +139,10 @@ export function ProjectFiles({ projectId, project, canEdit }: { projectId: strin
       {links && <LinksPanel projectId={projectId} path={path} onClose={() => setLinks(false)} />}
       {preview && (
         <SlideOver wide title={<b>{preview.name}</b>} onClose={() => setPreview(null)} actions={<a className="btn sm" href={dl(preview)}><Icon name="download" /> Herunterladen</a>}>
-          {/\.(png|jpe?g|gif|svg|webp)$/i.test(preview.name) ? <img src={dl(preview, true)} style={{ maxWidth: '100%' }} />
+          {/\.(png|jpe?g|gif|svg|webp)$/i.test(preview.name) ? <img src={dl(preview, true)} alt={preview.name} style={{ maxWidth: '100%' }} />
             : /\.mp4$/i.test(preview.name) ? <video src={dl(preview, true)} controls style={{ width: '100%' }} />
-            : <iframe src={dl(preview, true)} style={{ width: '100%', height: 'calc(100vh - 120px)', border: 'none' }} />}
+            : /\.pdf$/i.test(preview.name) ? <iframe title={preview.name} src={dl(preview, true)} style={{ width: '100%', height: 'calc(100vh - 120px)', border: 'none' }} />
+            : <iframe title={preview.name} sandbox="" src={dl(preview, true)} style={{ width: '100%', height: 'calc(100vh - 120px)', border: 'none' }} />}
         </SlideOver>
       )}
     </div>

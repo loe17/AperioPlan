@@ -8,6 +8,7 @@ import type { AppContext } from '../context';
 import { z, parse, idParam } from '../lib/validate';
 import { hasTool, requireUser, type AuthUser } from '../lib/auth';
 import { badRequest, forbidden, notFound } from '../lib/errors';
+import { assertSafeHost } from '../lib/ssrf';
 import { openSecret, sealSecret } from '../services/secrets';
 import { connectImap, dropConnection, explainMailError, logEvent, smtpFor, syncAccount, type MailAccount } from '../services/mailbox';
 import { discover, fingerprint, getRun, oauthServers, PROVIDERS, providerFor, providerInfo, startTest, type ServerSettings } from '../services/mailSetup';
@@ -39,10 +40,11 @@ const serverFields = {
 const folderMapSchema = z.partialRecord(z.enum(['sent', 'drafts', 'trash', 'junk', 'archive']), z.string().max(500));
 const sigChoice = z.string().max(64);
 
-/** Rücksprungadresse für die Anmeldung beim Anbieter (wie der Browser den Server erreicht) */
-function callbackUrl(req: FastifyRequest) {
+/** Rücksprungadresse für die Anmeldung beim Anbieter (vorrangig PUBLIC_URL statt manipulierbarer Proxy-Header) */
+function callbackUrl(ctx: AppContext, req: FastifyRequest) {
+  if (ctx.config.publicUrl && !ctx.config.isTest) return `${ctx.config.publicUrl}/api/mailbox/oauth/callback`;
   const proto = String(req.headers['x-forwarded-proto'] ?? req.protocol).split(',')[0]!.trim();
-  const host = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? 'localhost').split(',')[0]!.trim();
+  const host = String(req.headers.host ?? 'localhost').split(',')[0]!.trim();
   return `${proto}://${host}/api/mailbox/oauth/callback`;
 }
 
@@ -63,6 +65,9 @@ export default async function mailAccountRoutes(app: FastifyInstance, ctx: AppCo
 
   /** Kurze Prüfung beim Speichern (Anmeldung an beiden Servern), außer der Assistent hat gerade erfolgreich getestet */
   async function quickCheck(u: AuthUser, email: string, s: ServerSettings, auth: { user: string; pass?: string; accessToken?: string }, testId?: string) {
+    const ssrfOpts = { allowPrivate: ctx.config.allowPrivateOutbound || ctx.config.isTest, allowLoopback: ctx.config.isTest };
+    await assertSafeHost(s.imapHost, ssrfOpts);
+    await assertSafeHost(s.smtpHost, ssrfOpts);
     const run = testId ? getRun(testId, u.id) : null;
     if (run?.done && run.ok && run.fingerprint === fingerprint(s, email)) return;
     const draft = { id: 'pruefung', imap_host: s.imapHost, imap_port: s.imapPort, imap_secure: s.imapSecure, smtp_host: s.smtpHost, smtp_port: s.smtpPort, smtp_secure: s.smtpSecure,
@@ -247,6 +252,9 @@ export default async function mailAccountRoutes(app: FastifyInstance, ctx: AppCo
     if (b.extraTo && !z.string().email().safeParse(b.extraTo).success) throw badRequest('Die zusätzliche Adresse ist ungültig');
     const { auth, ticket } = await authFrom(u, b, existing);
     const s: ServerSettings = ticket ? { ...oauthServers(ticket.provider, ticket.email) } : { imapHost: b.imapHost, imapPort: b.imapPort, imapSecure: b.imapSecure, smtpHost: b.smtpHost, smtpPort: b.smtpPort, smtpSecure: b.smtpSecure, username: b.username };
+    const ssrfOpts = { allowPrivate: ctx.config.allowPrivateOutbound || ctx.config.isTest, allowLoopback: ctx.config.isTest };
+    await assertSafeHost(s.imapHost, ssrfOpts);
+    await assertSafeHost(s.smtpHost, ssrfOpts);
     const run = startTest(ctx, u.id, { email: b.email, displayName: b.displayName || u.displayName, settings: s, auth, authKind: b.authKind, extraTo: b.extraTo, skipMail: b.skipMail });
     return { id: run.id };
   });
@@ -264,7 +272,7 @@ export default async function mailAccountRoutes(app: FastifyInstance, ctx: AppCo
     const u = requireUser(req);
     const { provider } = parse(z.object({ provider: z.enum(['microsoft', 'google']) }), req.params);
     const { email } = parse(z.object({ email: z.string().max(255).default('') }), req.query);
-    return { url: await oauthStart(ctx, u.id, provider as OAuthProvider, email, callbackUrl(req)) };
+    return { url: await oauthStart(ctx, u.id, provider as OAuthProvider, email, callbackUrl(ctx, req)) };
   });
 
   app.get('/mailbox/oauth/callback', async (req, reply) => {

@@ -1,5 +1,5 @@
 /**
- * Überprüfungs- und Testplan (Kapitel 14) als automatischer Browser-Test.
+ * Überprüfungs- und Testplan als automatischer Browser-Test.
  *
  *   BASE_URL=http://localhost:3000 node e2e/testplan.mjs
  *

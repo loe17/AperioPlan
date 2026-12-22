@@ -7,6 +7,7 @@ import { useSession } from '../session';
 import { useT } from '../i18n';
 import { fmtDate, fmtEuro } from '../lib/format';
 import { Avatar, Confirm, Empty, Field, Modal, SlideOver, StatusPill, useAction, UserSelect } from '../components/ui';
+import { usePrompt } from '../components/PromptModal';
 import { Comments } from '../components/TaskPanel';
 import { Icon } from '../components/Icon';
 
@@ -43,7 +44,7 @@ export default function KvpPage() {
         <div className="card-grid">
           {data.map((k) => (
             <div key={k.id} className="card click" onClick={() => setParams({ idea: k.id })}>
-              {k.photos[0] && <img src={`/api/kvp/photos/${k.photos[0].id}`} style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 8, marginBottom: 10 }} />}
+              {k.photos[0] && <img src={`/api/kvp/photos/${k.photos[0].id}`} alt={k.title} style={{ width: '100%', height: 140, objectFit: 'cover', borderRadius: 8, marginBottom: 10 }} />}
               <div className="row" style={{ marginBottom: 6 }}><span className="mono muted">#{k.number}</span><StatusPill status={k.status} meta={KVP_META} />{k.savingsEur ? <span className="right small"><b>{fmtEuro(k.savingsEur)}</b></span> : null}</div>
               <h3 style={{ marginBottom: 4 }}>{k.title}</h3>
               <div className="small muted" style={{ marginBottom: 8, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{k.description}</div>
@@ -89,6 +90,7 @@ function IdeaPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const { data: k, reload } = useApi<any>(`/kvp/${id}`);
   const { me, users } = useSession();
   const act = useAction();
+  const ask = usePrompt();
   const fileRef = useRef<HTMLInputElement>(null);
   const [remove, setRemove] = useState(false);
   if (!k) return null;
@@ -112,7 +114,12 @@ function IdeaPanel({ id, onClose }: { id: string; onClose: () => void }) {
           <div className="row wrap" style={{ marginTop: 8 }}>
             {Object.entries(KVP_META).map(([s, m]) => (
               <button key={s} className={`btn sm ${k.status === s ? 'primary' : ''}`} onClick={async () => {
-                const note = s === 'rejected' || s === 'accepted' ? prompt('Kurze Begründung / Rückmeldung an den Einreicher', k.decisionNote ?? '') ?? undefined : undefined;
+                let note: string | undefined;
+                if (s === 'rejected' || s === 'accepted') {
+                  const res = await ask({ title: `Status: ${m.label}`, label: 'Kurze Begründung / Rückmeldung an den Einreicher', defaultValue: k.decisionNote ?? '', confirmLabel: 'Speichern', danger: s === 'rejected' });
+                  if (res === null) return;
+                  note = res;
+                }
                 await act(() => patch(`/kvp/${id}`, { status: s, ...(note !== undefined ? { decisionNote: note } : {}) }), `Status: ${m.label}`);
                 refresh();
               }}>{m.label}</button>
@@ -123,7 +130,7 @@ function IdeaPanel({ id, onClose }: { id: string; onClose: () => void }) {
       <div className="row wrap" style={{ marginBottom: 10 }}>
         {k.photos.map((p: any) => (
           <div key={p.id} style={{ position: 'relative' }}>
-            <a href={`/api/kvp/photos/${p.id}`} target="_blank" rel="noreferrer"><img src={`/api/kvp/photos/${p.id}`} style={{ height: 120, borderRadius: 8 }} /></a>
+            <a href={`/api/kvp/photos/${p.id}`} target="_blank" rel="noreferrer"><img src={`/api/kvp/photos/${p.id}`} alt={`Foto zu ${k.title}`} style={{ height: 120, borderRadius: 8 }} /></a>
             {(k.createdBy === me?.id || me?.role === 'admin') && <button className="btn sm" style={{ position: 'absolute', top: 4, right: 4 }} onClick={async () => { await del(`/kvp/photos/${p.id}`); refresh(); }}><Icon name="x" /></button>}
           </div>
         ))}

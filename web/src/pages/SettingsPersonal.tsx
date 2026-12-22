@@ -92,7 +92,7 @@ export function Profile() {
 
       <h2 style={{ margin: '28px 0 12px' }}>Darstellung</h2>
       <div className="grid2">
-        <Field label={t('Sprache')}>
+        <Field label={t('Sprache')} hint="Deutsch ist vollständig gepflegt; Englisch befindet sich derzeit in Vorbereitung (teilweise übersetzt).">
           <select value={me!.locale} onChange={async (e) => { await act(() => patch('/me', { locale: e.target.value }), 'Sprache gespeichert'); await refresh(); }}>
             {Object.entries(LANGUAGES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select>

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { colorFor, initials } from '../lib/format';
 import { useT } from '../i18n';
@@ -59,24 +59,61 @@ export function useAction() {
   }, [toast]);
 }
 
-// ---------------------------------------------------------------- Overlays
-function useEscape(onClose: () => void) {
-  const ref = useRef(onClose);
-  ref.current = onClose;
+// ---------------------------------------------------------------- Overlays (Stapel für Escape + Fokus-Falle)
+const overlayStack: symbol[] = [];
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function useOverlayBehavior(onClose: () => void, containerRef: React.RefObject<HTMLElement | null>) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
-    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') ref.current(); };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, []);
+    const token = Symbol('overlay');
+    overlayStack.push(token);
+    const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const raf = requestAnimationFrame(() => {
+      const root = containerRef.current;
+      if (root && !root.contains(document.activeElement)) {
+        const first = root.querySelector<HTMLElement>(FOCUSABLE);
+        (first ?? root).focus({ preventScroll: true });
+      }
+    });
+    const onKey = (e: KeyboardEvent) => {
+      if (overlayStack[overlayStack.length - 1] !== token) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeRef.current();
+        return;
+      }
+      if (e.key === 'Tab' && containerRef.current) {
+        const els = [...containerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null);
+        if (!els.length) return;
+        const first = els[0]!;
+        const last = els[els.length - 1]!;
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('keydown', onKey);
+      const idx = overlayStack.lastIndexOf(token);
+      if (idx >= 0) overlayStack.splice(idx, 1);
+      if (prevFocus && document.contains(prevFocus)) prevFocus.focus({ preventScroll: true });
+    };
+  }, [containerRef]);
 }
 
-export function Modal({ title, onClose, children, footer, size }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; size?: 'lg' | 'full' }) {
-  useEscape(onClose);
+export function Modal({ title, onClose, children, footer, size }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; size?: 'sm' | 'lg' | 'full' }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useOverlayBehavior(onClose, ref);
   return createPortal(
     <>
       <div className="overlay" onClick={onClose} />
-      <div className={`modal ${size ?? ''}`} role="dialog">
-        <div className="modal-head"><h2 className="grow">{title}</h2><button className="icon-btn" onClick={onClose} aria-label="Schließen"><Icon name="x" /></button></div>
+      <div ref={ref} tabIndex={-1} className={`modal ${size ?? ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <div className="modal-head"><h2 id={titleId} className="grow">{title}</h2><button type="button" className="icon-btn" onClick={onClose} aria-label="Schließen"><Icon name="x" /></button></div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
@@ -85,17 +122,19 @@ export function Modal({ title, onClose, children, footer, size }: { title: React
   );
 }
 
-/** Detail-Fenster, das von rechts hereingleitet (Kaneo-Stil). Klick daneben schließt. */
+/** Detail-Fenster, das von rechts hereingleitet. Klick daneben schließt. */
 export function SlideOver({ title, onClose, children, actions, wide }: { title: ReactNode; onClose: () => void; children: ReactNode; actions?: ReactNode; wide?: boolean }) {
-  useEscape(onClose);
+  const ref = useRef<HTMLElement>(null);
+  const titleId = useId();
+  useOverlayBehavior(onClose, ref);
   return createPortal(
     <>
       <div className="overlay" onClick={onClose} />
-      <aside className={`slideover ${wide ? 'wide' : ''}`}>
+      <aside ref={ref} tabIndex={-1} className={`slideover ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="slideover-head">
-          <div className="grow" style={{ minWidth: 0 }}>{title}</div>
+          <div id={titleId} className="grow" style={{ minWidth: 0 }}>{title}</div>
           {actions}
-          <button className="icon-btn" onClick={onClose} aria-label="Schließen"><Icon name="x" /></button>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Schließen"><Icon name="x" /></button>
         </div>
         <div className="slideover-body">{children}</div>
       </aside>
@@ -246,17 +285,34 @@ export function Tabs<T extends string>({ value, onChange, tabs, extra, menu, onR
   return (
     <div className="tabs" ref={ref}>
       <div className="tabs-measure" aria-hidden>{tabs.map((tb) => <span key={tb.id} data-tab-measure className={`tab ${menu ? 'with-menu' : ''}`}>{tb.label}</span>)}</div>
-      {shown.map((tb) => (
-        <button key={tb.id} className={`tab ${value === tb.id ? 'active' : ''} ${drag === tb.id ? 'dragging' : ''}`} onClick={() => onChange(tb.id)}
-          onContextMenu={menu ? (e) => { if (hasMenu(tb.id)) { e.preventDefault(); openMenu(tb.id, e.clientX, e.clientY); } } : undefined}
-          draggable={Boolean(onReorder)} onDragStart={onReorder ? () => setDrag(tb.id) : undefined} onDragEnd={() => setDrag(null)}
-          onDragOver={onReorder ? (e) => { if (drag && drag !== tb.id) e.preventDefault(); } : undefined}
-          onDrop={onReorder ? (e) => { e.preventDefault(); if (drag && drag !== tb.id) onReorder(drag, tb.id); setDrag(null); } : undefined}>
-          {tb.label}
-          {menu && value === tb.id && hasMenu(tb.id) && <span className="tab-menu" role="button" title="Reiter ausblenden oder entfernen"
-            onClick={(e) => { e.stopPropagation(); const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); openMenu(tb.id, r.left, r.bottom + 4); }}><Icon name="more" size={14} /></span>}
-        </button>
-      ))}
+      {shown.map((tb) => {
+        const active = value === tb.id;
+        const showMenuBtn = Boolean(menu && active && hasMenu(tb.id));
+        const dragProps = {
+          onContextMenu: menu ? (e: React.MouseEvent) => { if (hasMenu(tb.id)) { e.preventDefault(); openMenu(tb.id, e.clientX, e.clientY); } } : undefined,
+          draggable: Boolean(onReorder),
+          onDragStart: onReorder ? () => setDrag(tb.id) : undefined,
+          onDragEnd: () => setDrag(null),
+          onDragOver: onReorder ? (e: React.DragEvent) => { if (drag && drag !== tb.id) e.preventDefault(); } : undefined,
+          onDrop: onReorder ? (e: React.DragEvent) => { e.preventDefault(); if (drag && drag !== tb.id) onReorder(drag, tb.id); setDrag(null); } : undefined,
+        };
+        if (showMenuBtn) {
+          return (
+            <div key={tb.id} className={`tab-group active ${drag === tb.id ? 'dragging' : ''}`} {...dragProps}>
+              <button type="button" className="tab active" onClick={() => onChange(tb.id)}>{tb.label}</button>
+              <button type="button" className="tab-menu-btn" title="Reiter ausblenden oder entfernen" aria-label="Reiter-Menü"
+                onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); openMenu(tb.id, r.left, r.bottom + 4); }}>
+                <Icon name="more" size={14} />
+              </button>
+            </div>
+          );
+        }
+        return (
+          <button type="button" key={tb.id} className={`tab ${active ? 'active' : ''} ${drag === tb.id ? 'dragging' : ''}`} onClick={() => onChange(tb.id)} {...dragProps}>
+            {tb.label}
+          </button>
+        );
+      })}
       {more.length > 0 && (
         <div className="tabs-more">
           <button className={`tab ${activeHidden ? 'active' : ''}`} onClick={() => setOpen(!open)}>{activeHidden ? activeHidden.label : 'Mehr'} <Icon name="chevron-down" size={14} /></button>

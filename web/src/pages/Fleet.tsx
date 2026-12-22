@@ -9,7 +9,7 @@ import { fmtDate, fmtEuro2, isoDate } from '../lib/format';
 import { Empty, Field, Modal, Pill, SlideOver, Tabs, UserSelect, useAction, useToast } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { UserPicker } from '../components/UserPicker';
-import { useAdminSettings } from './Settings';
+import { useAdminSettings } from '../lib/hooks';
 
 const KIND: Record<string, string> = { car: 'Pkw', van: 'Transporter', truck: 'Lkw', trailer: 'Anhänger', other: 'Sonstiges' };
 const FUEL: Record<string, string> = { diesel: 'Diesel', benzin: 'Benzin', hybrid: 'Plug-in-Hybrid', electric: 'Elektro', gas: 'Gas' };

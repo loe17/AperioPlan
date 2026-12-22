@@ -10,7 +10,7 @@ import { Empty, Field, Modal, Pill, SlideOver, Tabs, useAction } from '../compon
 import { Icon } from '../components/Icon';
 import { UserPicker } from '../components/UserPicker';
 import { uploadForm } from '../modules/Pickers';
-import { useAdminSettings } from './Settings';
+import { useAdminSettings } from '../lib/hooks';
 
 const STATUS: Record<string, [string, string]> = { ok: ['erledigt', 'green'], due: ['bald fällig', 'amber'], overdue: ['überfällig', 'red'], open: ['offen', 'blue'] };
 const KIND: Record<string, string> = { instruction: 'Unterweisung', training: 'Schulung' };

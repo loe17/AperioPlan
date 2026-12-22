@@ -1,5 +1,5 @@
 /**
- * KI-Anbindung per API (Kapitel 13): lokale Modelle (Ollama, LM Studio, vLLM – OpenAI-kompatibel)
+ * KI-Anbindung per API: lokale Modelle (Ollama, LM Studio, vLLM – OpenAI-kompatibel)
  * oder externe Anbieter. Zusammenfassen von Projekten, Schreibhilfe, Dokumentenanalyse.
  */
 import type { FastifyInstance } from 'fastify';
@@ -8,6 +8,7 @@ import { z, parse } from '../lib/validate';
 import { requireRole, requireUser, type AuthUser } from '../lib/auth';
 import { projectAccess } from '../lib/access';
 import { badRequest, HttpError } from '../lib/errors';
+import { assertSafeUrl } from '../lib/ssrf';
 import type { AiKind, AiProvider, AiSettings } from '../services/settings';
 
 interface Msg { role: 'system' | 'user' | 'assistant'; content: string }
@@ -37,8 +38,9 @@ export function pickProvider(s: AiSettings, id?: string | null): AiProvider {
 
 const fail = async (res: Response) => { const j = await res.json().catch(() => ({})); return new HttpError(502, `KI-Dienst: ${j.error?.message ?? j[0]?.error?.message ?? res.statusText}`); };
 
-export async function callAi(p: AiProvider, messages: Msg[]): Promise<string> {
+export async function callAi(p: AiProvider, messages: Msg[], opts?: { allowPrivate?: boolean }): Promise<string> {
   const base = (p.baseUrl || AI_KINDS.find((k) => k.kind === p.kind)!.baseUrl).replace(/\/$/, '');
+  await assertSafeUrl(base, { allowPrivate: Boolean(opts?.allowPrivate) || p.kind === 'ollama' || !p.online });
   const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
   const chat = messages.filter((m) => m.role !== 'system');
   const signal = AbortSignal.timeout(120_000);
@@ -71,8 +73,9 @@ export async function callAi(p: AiProvider, messages: Msg[]): Promise<string> {
 }
 
 /** verfügbare Modelle des Anbieters (zur Auswahl in den Einstellungen) */
-export async function listModels(p: AiProvider): Promise<string[]> {
+export async function listModels(p: AiProvider, opts?: { allowPrivate?: boolean }): Promise<string[]> {
   const base = (p.baseUrl || AI_KINDS.find((k) => k.kind === p.kind)!.baseUrl).replace(/\/$/, '');
+  await assertSafeUrl(base, { allowPrivate: Boolean(opts?.allowPrivate) || p.kind === 'ollama' || !p.online });
   const signal = AbortSignal.timeout(15_000);
   if (p.kind === 'azure') return p.deployment ? [p.deployment] : [];
   if (p.kind === 'gemini') {
@@ -141,7 +144,7 @@ Letzte Änderungen:\n${log.map((l) => `- ${new Date(l.at).toISOString().slice(0,
       free: '',
     }[b.mode];
     const messages: Msg[] = [{ role: 'system', content: system.join('\n\n') }, ...b.history, { role: 'user', content: [task, b.prompt].filter(Boolean).join('\n\n') || 'Bitte zusammenfassen.' }];
-    return { answer: await callAi(provider, messages), provider: { id: provider.id, name: provider.name, online: provider.online } };
+    return { answer: await callAi(provider, messages, { allowPrivate: ctx.config.allowPrivateOutbound }), provider: { id: provider.id, name: provider.name, online: provider.online } };
   });
 
   /** Anbieter (wie im Formular) mit dem gespeicherten Schlüssel ergänzen */
@@ -158,14 +161,14 @@ Letzte Änderungen:\n${log.map((l) => `- ${new Date(l.at).toISOString().slice(0,
   app.post('/settings/ai/test', async (req) => {
     requireRole(req, 'admin');
     const p = await withKey(parse(providerBody, req.body));
-    try { return { ok: true, message: (await callAi(p, [{ role: 'user', content: 'Antworte nur mit: Verbindung ok' }])).slice(0, 200) }; }
+    try { return { ok: true, message: (await callAi(p, [{ role: 'user', content: 'Antworte nur mit: Verbindung ok' }], { allowPrivate: ctx.config.allowPrivateOutbound })).slice(0, 200) }; }
     catch (e) { return { ok: false, message: (e as Error).message }; }
   });
 
   app.post('/settings/ai/models', async (req) => {
     requireRole(req, 'admin');
     const p = await withKey(parse(providerBody, req.body));
-    try { return { ok: true, models: await listModels(p) }; } catch (e) { return { ok: false, models: [], message: (e as Error).message }; }
+    try { return { ok: true, models: await listModels(p, { allowPrivate: ctx.config.allowPrivateOutbound }) }; } catch (e) { return { ok: false, models: [], message: (e as Error).message }; }
   });
 
   /** Für die Auswahl im KI-Fenster: welche Anbieter gibt es (ohne Schlüssel) */

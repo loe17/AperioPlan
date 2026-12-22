@@ -6,6 +6,7 @@ import { useCrumbs } from '../components/Layout';
 import { useT } from '../i18n';
 import { fmtDate } from '../lib/format';
 import { Avatar, Empty, Field, Modal, Progress, REQUEST_META, StatusPill, Tabs, useAction } from '../components/ui';
+import { usePrompt } from '../components/PromptModal';
 import { Icon } from '../components/Icon';
 
 const KIND: Record<string, string> = { vacation: 'Urlaub', other: 'Sonstige Abwesenheit' };
@@ -20,6 +21,7 @@ export default function AbsencesPage() {
   const { data: list } = useApi<any[]>(`/absences?year=${year}`);
   const { data: review } = useApi<any[]>('/absences/review');
   const act = useAction();
+  const ask = usePrompt();
   const pending = review?.filter((r) => r.status === 'pending').length ?? 0;
   return (
     <div className="page">
@@ -68,7 +70,7 @@ export default function AbsencesPage() {
               <td><StatusPill status={a.status} meta={REQUEST_META} /></td>
               <td style={{ whiteSpace: 'nowrap' }}>{a.status === 'pending' && <>
                 <button className="btn sm primary" onClick={async () => { await act(() => post(`/absences/${a.id}/decide`, { approve: true }), 'Genehmigt'); invalidate('/absences'); }}>{t('Genehmigen')}</button>{' '}
-                <button className="btn sm danger" onClick={async () => { const note = prompt('Begründung (optional)') ?? ''; await act(() => post(`/absences/${a.id}/decide`, { approve: false, note }), 'Abgelehnt'); invalidate('/absences'); }}>{t('Ablehnen')}</button>
+                <button className="btn sm danger" onClick={async () => { const note = await ask({ title: 'Antrag ablehnen', label: 'Begründung (optional)', confirmLabel: 'Ablehnen', danger: true }); if (note === null) return; await act(() => post(`/absences/${a.id}/decide`, { approve: false, note }), 'Abgelehnt'); invalidate('/absences'); }}>{t('Ablehnen')}</button>
               </>}</td>
             </tr>
           ))}</tbody>

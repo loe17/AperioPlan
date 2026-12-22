@@ -6,11 +6,12 @@ import { Icon, IconPicker } from '../components/Icon';
 import { ResourceLabel, useResourceTypes, type ResourceType } from './Resources';
 import { fmtBytes, fmtDate, fmtDateTime } from '../lib/format';
 import { Confirm, Modal, Pill } from '../components/ui';
+import { usePrompt } from '../components/PromptModal';
 import { del, upload } from '../lib/api';
 import { APP_VERSION, PCB_EXPORT_FORMATS, PCB_EXPORT_LABELS, pcbFullNumber, pcbNumber, validatePcbPattern } from '@aperio/shared';
 import { Field, useAction } from '../components/ui';
 import { useSession } from '../session';
-import { useAdminSettings } from './Settings';
+import { useAdminSettings } from '../lib/hooks';
 
 
 export function StorageSettings() {
@@ -196,7 +197,6 @@ function ScanWizard() {
 const FIELD_TYPES: [string, string][] = [['text', 'Text'], ['textarea', 'Mehrzeilig'], ['select', 'Auswahlliste'], ['number', 'Zahl'], ['checkbox', 'Ja/Nein']];
 const TYPES: [string, string][] = [['part', 'Teil'], ['assembly', 'Baugruppe'], ['drawing', 'Zeichnung']];
 
-/** Baukasten für die Speichermaske des CAD-Wächters (Kapitel 7.1) */
 /** Speichermaske für CAD- und PCB-Bridge: gleiche Seite, je ein Reiter */
 export function CadMaskSettings() {
   const [tab, setTab] = useState<'cad' | 'pcb'>(() => (new URLSearchParams(location.search).get('tab') === 'pcb' ? 'pcb' : 'cad'));
@@ -214,6 +214,7 @@ export function CadMaskSettings() {
 
 /** Felder und Dropdown-Kataloge – für CAD und PCB gemeinsam */
 function MaskEditor({ v, set, propLabel, appliesTo }: { v: any; set: (v: any) => void; propLabel: string; appliesTo: boolean }) {
+  const ask = usePrompt();
   const [catalog, setCatalog] = useState<string | null>(null);
   const setField = (i: number, f: any) => set({ ...v, fields: v.fields.map((x: any, j: number) => (j === i ? f : x)) });
   const move = (i: number, d: number) => { const n = [...v.fields]; const j = i + d; if (j < 0 || j >= n.length) return; [n[i], n[j]] = [n[j], n[i]]; set({ ...v, fields: n }); };
@@ -248,7 +249,7 @@ function MaskEditor({ v, set, propLabel, appliesTo }: { v: any; set: (v: any) =>
       <h2 style={{ margin: '24px 0 8px' }}>Dropdown-Kataloge</h2>
       <div className="row wrap" style={{ marginBottom: 8 }}>
         {v.catalogs.map((c: any) => <button key={c.name} className={`btn sm ${catalog === c.name ? 'primary' : ''}`} onClick={() => setCatalog(c.name)}>{c.label} ({c.values.length})</button>)}
-        <button className="btn sm" onClick={() => { const name = prompt('Interner Name (ohne Leerzeichen)'); if (name) { set({ ...v, catalogs: [...v.catalogs, { name, label: name, values: [] }] }); setCatalog(name); } }}>＋ Katalog</button>
+        <button className="btn sm" onClick={async () => { const raw = await ask({ title: 'Neuer Katalog', label: 'Interner Name (ohne Leerzeichen)', required: true, confirmLabel: 'Anlegen' }); const name = raw?.trim().replace(/\s+/g, '_'); if (name) { set({ ...v, catalogs: [...v.catalogs, { name, label: name, values: [] }] }); setCatalog(name); } }}>＋ Katalog</button>
       </div>
       {cat && (
         <div className="card flat">
@@ -362,6 +363,7 @@ export function HolidaySettings() {
 /** Nacht-Tresor: geplante verschlüsselte Sicherungen, manuelle Sicherung, Import mit Duplikat-Prüfung */
 export function BackupSettings() {
   const act = useAction();
+  const ask = usePrompt();
   const s = useAdminSettings('backup');
   const { data: list, reload } = useApi<any[]>('/backups');
   const [busy, setBusy] = useState(false);
@@ -395,7 +397,8 @@ export function BackupSettings() {
         <label className="btn"><Icon name="upload" /> Sicherung hochladen<input type="file" accept=".apb" hidden onChange={async (e) => {
           const f = e.target.files?.[0]; e.target.value = '';
           if (!f) return;
-          const pass = prompt('Passwort der Sicherung (leer = aktuelles Passwort)') ?? '';
+          const pass = await ask({ title: 'Sicherung entschlüsseln', label: 'Passwort der Sicherung', hint: 'Leer lassen für das aktuell hinterlegte Passwort.', type: 'password', confirmLabel: 'Prüfen' });
+          if (pass === null) return;
           const fd = new FormData(); fd.append('passphrase', pass); fd.append('file', f, f.name);
           setBusy(true); const r = await act(() => upload('/backups/upload', fd)); setBusy(false);
           if (r) setAnalysis(r);
@@ -407,7 +410,7 @@ export function BackupSettings() {
             <td className="mono small">{b.name}</td><td className="small">{fmtDateTime(b.createdAt)}</td><td className="small">{fmtBytes(b.size)}</td>
             <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
               <a className="btn sm" href={`/api/backups/${b.name}`}><Icon name="download" /></a>{' '}
-              <button className="btn sm" onClick={async () => { const pass = prompt('Passwort der Sicherung (leer = aktuelles)') ?? ''; setBusy(true); const r = await act(() => post(`/backups/${b.name}/analyze`, { passphrase: pass || undefined })); setBusy(false); if (r) setAnalysis(r); }}>Einspielen …</button>{' '}
+              <button className="btn sm" onClick={async () => { const pass = await ask({ title: 'Sicherung einspielen', label: 'Passwort der Sicherung', hint: 'Leer lassen für das aktuell hinterlegte Passwort.', type: 'password', confirmLabel: 'Analysieren' }); if (pass === null) return; setBusy(true); const r = await act(() => post(`/backups/${b.name}/analyze`, { passphrase: pass || undefined })); setBusy(false); if (r) setAnalysis(r); }}>Einspielen …</button>{' '}
               <button className="btn sm danger" onClick={() => setRemove(b.name)}><Icon name="trash" /></button>
             </td>
           </tr>

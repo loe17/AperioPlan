@@ -32,6 +32,8 @@ export const taskSelect = (sql: AppContext['sql']) => sql`
   t.start_date as "startDate", t.due_date as "dueDate", t.estimate_hours::float as "estimateHours", t.milestone, t.sort, t.column_id as "columnId",
   t.created_at as "createdAt", t.updated_at as "updatedAt", t.completed_at as "completedAt",
   (select count(*)::int from comments c where c.entity_type = 'task' and c.entity_id = t.id) as "commentCount",
+  (select count(*)::int from task_checklists tc where tc.task_id = t.id) as "checklistTotal",
+  (select count(*)::int from task_checklists tc where tc.task_id = t.id and tc.done) as "checklistDone",
   (select coalesce(sum(extract(epoch from (coalesce(e.ended_at, now()) - e.started_at)) / 3600), 0)::float
      from time_entries e where e.task_id = t.id) as "hoursBooked",
   coalesce((select array_agg(d.depends_on_id) from task_dependencies d where d.task_id = t.id), '{}') as "dependsOn",
@@ -223,7 +225,7 @@ export default async function taskRoutes(app: FastifyInstance, ctx: AppContext) 
       for (const uid of new Set(b.userIds)) await tx`insert into task_watchers (task_id, user_id) values (${id}, ${uid}) on conflict do nothing`;
     });
     const added = b.userIds.filter((x) => !before.includes(x));
-    await notify(ctx, added, { kind: 'task.watch', title: `${u.displayName} hält dich zu „${t.title}“ auf dem Laufenden`, body: `${p.number} ${p.name}`, link: `/projects/${t.project_id}?task=${id}` }, u.id);
+    await notify(ctx, added, { kind: 'task.watch', title: `${u.displayName} hält Sie zu „${t.title}“ auf dem Laufenden`, body: `${p.number} ${p.name}`, link: `/projects/${t.project_id}?task=${id}` }, u.id);
     const [full] = await sql`select ${taskSelect(sql)} from ${taskFrom(sql)} where t.id = ${id}`;
     ctx.hub.publish(`project:${t.project_id}`, 'task.changed', full);
     return full;
@@ -261,6 +263,55 @@ export default async function taskRoutes(app: FastifyInstance, ctx: AppContext) 
     const [full] = await sql`select ${taskSelect(sql)} from ${taskFrom(sql)} where t.id = ${id}`;
     ctx.hub.publish(`project:${t.project_id}`, 'task.changed', full);
     return full;
+  });
+
+  // ------------------------------------------------ Checklisten / Unteraufgaben
+  app.get('/tasks/:id/checklist', async (req) => {
+    const u = requireUser(req);
+    const { id } = parse(idParam, req.params);
+    await loadTask(u, id);
+    return sql`select id, task_id as "taskId", title, done, sort, created_at as "createdAt"
+      from task_checklists where task_id = ${id} order by sort, created_at`;
+  });
+
+  app.post('/tasks/:id/checklist', async (req) => {
+    const u = requireUser(req);
+    const { id } = parse(idParam, req.params);
+    const { t } = await loadTask(u, id, 'edit');
+    const b = parse(z.object({ title: z.string().trim().min(1).max(300) }), req.body);
+    const [next] = await sql<{ s: number }[]>`select coalesce(max(sort), 0) + 10 as s from task_checklists where task_id = ${id}`;
+    const [item] = await sql`insert into task_checklists (task_id, title, sort) values (${id}, ${b.title}, ${next!.s})
+      returning id, task_id as "taskId", title, done, sort, created_at as "createdAt"`;
+    ctx.hub.publish(`project:${t.project_id}`, 'task.changed', { id });
+    return item;
+  });
+
+  app.patch('/tasks/checklist/:id', async (req) => {
+    const u = requireUser(req);
+    const { id } = parse(idParam, req.params);
+    const [row] = await sql<{ task_id: string }[]>`select task_id from task_checklists where id = ${id}`;
+    if (!row) throw notFound('Checklistenpunkt nicht gefunden');
+    const { t } = await loadTask(u, row.task_id, 'edit');
+    const b = parse(z.object({ title: z.string().trim().min(1).max(300).optional(), done: z.boolean().optional(), sort: z.number().int().optional() }), req.body);
+    const [item] = await sql`update task_checklists set
+      title = coalesce(${b.title ?? null}, title),
+      done = coalesce(${b.done ?? null}, done),
+      sort = coalesce(${b.sort ?? null}, sort)
+      where id = ${id}
+      returning id, task_id as "taskId", title, done, sort, created_at as "createdAt"`;
+    ctx.hub.publish(`project:${t.project_id}`, 'task.changed', { id: row.task_id });
+    return item;
+  });
+
+  app.delete('/tasks/checklist/:id', async (req) => {
+    const u = requireUser(req);
+    const { id } = parse(idParam, req.params);
+    const [row] = await sql<{ task_id: string }[]>`select task_id from task_checklists where id = ${id}`;
+    if (!row) throw notFound('Checklistenpunkt nicht gefunden');
+    const { t } = await loadTask(u, row.task_id, 'edit');
+    await sql`delete from task_checklists where id = ${id}`;
+    ctx.hub.publish(`project:${t.project_id}`, 'task.changed', { id: row.task_id });
+    return { ok: true };
   });
 
   // ------------------------------------------------ Kommentare (Aufgaben, KVP, CAD, Dateien)
@@ -321,7 +372,7 @@ export default async function taskRoutes(app: FastifyInstance, ctx: AppContext) 
     const mentions = [...b.body.matchAll(/@([\w.-]+)/g)].map((m) => m[1]!);
     if (mentions.length || b.notify.length) {
       const users = await sql<{ id: string }[]>`select id from users where (lower(username) = any(${mentions.map((m) => m.toLowerCase())}) or id = any(${b.notify})) and active`;
-      await notify(ctx, users.map((x) => x.id), { kind: 'mention', title: `${u.displayName} hat dich erwähnt`, body: b.body.slice(0, 200),
+      await notify(ctx, users.map((x) => x.id), { kind: 'mention', title: `${u.displayName} hat Sie erwähnt`, body: b.body.slice(0, 200),
         link: p.type === 'task' && projectId ? `/projects/${projectId}?task=${p.id}` : p.type === 'kvp' ? `/kvp?idea=${p.id}` : p.type === 'board_post' ? `/board?post=${p.id}` : p.type === 'kb_article' ? `/knowledge/${p.id}` : undefined }, u.id);
     }
     if (p.type === 'task') {

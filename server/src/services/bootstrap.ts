@@ -5,16 +5,22 @@ import { hashPassword } from '../lib/crypto';
 import { germanHolidays } from '@aperio/shared';
 import { BUILTIN_TEMPLATES } from './officeTemplates';
 
-/** Erststart: Administrator admin/admin anlegen (Passwortwechsel wird erzwungen). */
+/** Erststart: Administrator-Konto anlegen (Passwortwechsel wird erzwungen). */
 export async function bootstrap(ctx: AppContext, log: FastifyBaseLogger) {
   await mkdir(ctx.config.storageRoot, { recursive: true });
   await mkdir(ctx.config.backupDir, { recursive: true });
   const [row] = await ctx.sql<{ count: number }[]>`select count(*)::int as count from users`;
   const count = row?.count ?? 0;
   if (count === 0) {
+    const configured = process.env.INIT_ADMIN_PASSWORD?.trim();
+    const initialPass = configured && configured.length >= 8 ? configured : 'admin';
     await ctx.sql`insert into users (username, display_name, password_hash, role, must_change_password)
-      values ('admin', 'Administrator', ${await hashPassword('admin')}, 'admin', true)`;
-    log.warn('Erstzugang angelegt: Benutzer "admin", Passwort "admin" – muss bei der ersten Anmeldung geändert werden');
+      values ('admin', 'Administrator', ${await hashPassword(initialPass)}, 'admin', true)`;
+    if (configured && configured.length >= 8) {
+      log.warn('Erstzugang angelegt: Benutzer "admin" mit konfiguriertem Erstpasswort (INIT_ADMIN_PASSWORD) – muss bei der ersten Anmeldung geändert werden');
+    } else {
+      log.warn('Erstzugang angelegt: Benutzer "admin", Passwort "admin" – muss bei der ersten Anmeldung geändert werden');
+    }
   }
 
   // Mitgelieferte Dokumentvorlagen eintragen

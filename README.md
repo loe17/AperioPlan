@@ -7,7 +7,7 @@
 
 <p align="center">
   <b>Projektverwaltung, CAD-Zentrale und Firmen-Plattform für den Maschinen- und Anlagenbau</b><br>
-  selbst betrieben · im Browser · verschlüsselt · Deutsch und Englisch
+  Version 0.5.0 · selbst betrieben · im Browser · verschlüsselt · Deutsch (Englisch in Vorbereitung) · MIT-Lizenz
 </p>
 
 <p align="center">
@@ -29,6 +29,7 @@ Der Name kommt vom lateinischen *aperio* – „ich öffne, mache sichtbar“. A
 * [Deinstallieren](#deinstallieren)
 * [Handbücher](#handbücher)
 * [Für Entwickler](#für-entwickler)
+* [Lizenz](#lizenz)
 
 ---
 
@@ -47,10 +48,10 @@ Jedes Werkzeug ist eine **App**. Eine neue Installation startet schlank mit **Ch
 | **Produktion & Service** | Instandhaltung mit Störmeldung per QR-Code, Qualität (Prüfpläne, Messmittel, 8D), Fertigungsaufträge, Service-Einsätze mit Unterschrift des Kunden |
 | **Technik** | CAD-Bridge für SolidWorks (Nummern, Speichermaske, Aus-/Einchecken, Stücklisten, Freigabe mit PDF/DXF/STEP), PCB-Bridge für KiCad, Änderungsmanagement, 3D-Ansicht im Browser mit Schnitt und Messen (auch native SolidWorks-, Inventor-, Solid-Edge- und CATIA-Dateien über einen CAD-Arbeitsplatz) |
 | **Lager & Material** | Einkauf mit Lagerbestellungen und Wareneingang (Lieferschein, Charge, Seriennummer, Verlauf je Position), Lager mit Lagerorten und Chargen, Inventar mit Prüfterminen, Ressourcen (Räume, Fahrzeuge, Geräte), Fuhrpark mit Fahrtenbuch |
-| **Personal** | Zeiterfassung mit gesetzlichen Regeln, Urlaub, Lohnabrechnung (Lohnsteuer nach PAP 2026), Spesen, Einsatzplanung, Personalakte mit Bewerbungen, Unterweisungen mit Nachweis |
+| **Personal** | Zeiterfassung mit gesetzlichen Regeln, Urlaub, Lohnvorbereitung für Steuerberater / DATEV (Lohnsteuer nach PAP 2026 & SV, ohne ELSTER/DEÜV-Meldungen), Spesen, Einsatzplanung, Personalakte mit Bewerbungen, Unterweisungen mit Nachweis |
 | **Finanzen** | Eingangsrechnungen mit Freigabe, Kontoauszug-Abgleich, Zahlungslauf, Mahnwesen, DATEV-Übergabe, CO₂-Bilanz |
 | **Wissen & Organisation** | Notizen, Wissensdatenbank, KVP-Ideenbox, Freigaben (Anträge), Auswertungen mit Diagrammen, eigene Felder, KI-Assistent (lokal oder extern) |
-| **Betrieb** | Verschlüsselte Nacht-Sicherung, Wiederherstellung mit Duplikaterkennung, Ein-Klick-Aktualisierung, revisionssicheres Änderungsprotokoll, Firmen-Login (Active Directory), Strg + K-Blitzsuche, Hell- und Dunkelmodus, Plugins und Webhooks |
+| **Betrieb** | Verschlüsselte Nacht-Sicherung, Wiederherstellung mit Duplikaterkennung, Ein-Klick-Aktualisierung, revisionssicheres Änderungsprotokoll, Firmen-Login (Active Directory / LDAP & OpenID Connect SSO), strikter Offline-Modus, Strg + K-Blitzsuche, Hell- und Dunkelmodus, isolierte Plugins (Sandbox) und Webhooks |
 
 ## Bildschirmfotos
 
@@ -72,7 +73,10 @@ Alle Bilder zeigen erfundene Beispieldaten.
 | ![Verkauf im Projekt](docs/screenshots/39-projekt-verkauf.png) **Verkauf im Projekt** – Angebote, Rechnungen und Reklamationen nur dieses Projekts | ![Einkauf im Projekt](docs/screenshots/40-projekt-einkauf.png) **Einkauf im Projekt** – Bestellungen mit Status, Liefertermin und Lagerartikel |
 | ![Einkauf nach Projekt](docs/screenshots/41-einkauf-nach-projekt.png) **Einkauf gesamt** – alle Bestellungen nach Projekt geordnet, Lagerbestellungen extra | ![Wareneingang](docs/screenshots/42-wareneingang.png) **Wareneingang** – mit Lieferschein und Seriennummern ins Lager oder direkt ins Projekt |
 | ![3D-Ansicht](docs/screenshots/43-3d-ansicht.png) **3D-Ansicht** – im selben Fenster drehen, schneiden und messen | ![Mindmap](docs/screenshots/44-mindmap.png) **Mindmaps** – Symbole, Wolken, Pfeile und Attribute wie in FreeMind |
-| ![Dunkelmodus](docs/screenshots/21-dunkel-kanban.png) **Dunkelmodus** – folgt auf Wunsch automatisch dem Betriebssystem | ![Anmeldung](docs/screenshots/01-anmeldung.png) **Anmeldung** – mit Firmenname, auf Wunsch über Active Directory |
+| ![Postfach](docs/screenshots/45-postfach.png) **Postfach** – mehrere E-Mail-Konten, Unterhaltungen und Projektzuordnung | ![E-Mail-Assistent](docs/screenshots/46-e-mail-assistent.png) **E-Mail-Assistent** – Anbieter-Erkennung, OAuth (Microsoft/Google) und Live-Test |
+| ![Signatur](docs/screenshots/47-signatur.png) **HTML-Signaturen** – mit Platzhaltern, Logo und Firmen-Signatur | ![Adressbuch](docs/screenshots/48-adressbuch.png) **Adressbuch** – CRM-Kontakte, Mitarbeiter und Abteilungsgruppen |
+| ![E-Mail schreiben](docs/screenshots/49-e-mail-schreiben.png) **E-Mail schreiben** – Empfänger-Chips, Anhänge und automatischer Postausgang | ![Reiter ausblenden](docs/screenshots/50-reiter-ausblenden.png) **Projekt-Reiter** – individuell sortieren, ausblenden und erweitern |
+| ![Dunkelmodus](docs/screenshots/21-dunkel-kanban.png) **Dunkelmodus** – folgt auf Wunsch automatisch dem Betriebssystem | ![Anmeldung](docs/screenshots/01-anmeldung.png) **Anmeldung** – mit Firmenname, LDAP oder OIDC SSO |
 
 ## Installation
 
@@ -111,12 +115,12 @@ Die Web-Oberfläche ist unter folgenden Adressen erreichbar:
   -> Über die Server-IP:
      https://192.168.1.20
 
-Erste Anmeldung:  Benutzer admin / Passwort admin (wird sofort geändert)
+Erste Anmeldung:  Benutzer admin / <zufällig erzeugtes Erstpasswort> (wird sofort geändert)
 ```
 
-Danach im Browser die angezeigte Adresse öffnen, mit **admin / admin** anmelden und ein eigenes Passwort vergeben.
+Danach im Browser die angezeigte Adresse öffnen, mit **admin** und dem angezeigten Erstpasswort anmelden und sofort ein eigenes Passwort vergeben.
 
-> **Wichtig:** Den angezeigten **BACKUP_KEY** sicher aufbewahren (ausdrucken oder im Passwort-Tresor). Ohne ihn lassen sich Sicherungen nicht wiederherstellen. Er steht auch in der Datei `.env` im Programmordner.
+> **Wichtig:** Den angezeigten **BACKUP_KEY** und **APP_MASTER_KEY** (in `.env`) sicher aufbewahren (ausdrucken oder im Passwort-Tresor). Ohne diese Schlüssel lassen sich Sicherungen bzw. gespeicherte Zugangsdaten nicht wiederherstellen.
 
 Die Installation kann jederzeit wiederholt werden, etwa um die Adresse zu ändern: `sudo ./install.sh`.
 
@@ -160,10 +164,12 @@ sudo git pull && sudo docker compose up -d --build
 > **Von 0.2.x auf 0.3.0:** Bestehende Projekte bekommen die Reiter **Verkauf** und **Mindmaps** (wo die Apps installiert sind) – bisher waren Rechnungen und Mindmaps dort fest eingeblendet. Weitere App-Reiter blendet die Projektleitung mit **＋** ein. Der 3D-Viewer ist keine eigene App mehr. Wer wieder auf 0.2.x wechselt, verliert keine Daten: Die neuen Reiter, Lagerbestellungen und die Mindmap-Formatierung werden dort nur nicht angezeigt.
 >
 > **Von 0.3.x auf 0.4.0:** Eingerichtete Postfächer bleiben erhalten; die bisherige Signatur wird zur Signatur „Standard“. Der Eintrag **Posteingang** im Schreibtisch entfällt – Benachrichtigungen stehen unter der Glocke. Wer Microsoft 365 nutzt, richtet unter **Einstellungen → E-Mail-Anmeldung** die Anmeldung mit Microsoft ein. Zurück auf 0.3.x geht ohne Datenverlust: Dort erscheinen nur das Hauptpostfach und dessen Standard-Signatur; weitere Postfächer, Postausgang, Werkzeug-Favoriten und ausgeblendete Reiter werden dort nur nicht angezeigt.
+>
+> **Von 0.4.x auf 0.5.0:** Alle Datenbank-Erweiterungen (Aufgaben-Checklisten, OIDC-SSO, bereichsgebundene API-Schlüssel) sind rein additiv – ein Rückwechsel auf 0.4.x bleibt ohne Datenverlust möglich. Neu sind unter anderem die **MIT-Lizenz**, der strikte **Offline-/Air-Gap-Modus**, **OpenID Connect (OIDC SSO)**, die **isolierte Plugin-Sandbox**, **Aufgaben-Checklisten** sowie die kategorisierte **43-App-Seitenleiste** mit Filter. Empfohlen: in `.env` einen eigenen `APP_MASTER_KEY` hinterlegen (Details in `.env.example` und im Administrator-Handbuch). Das Lohnmodul ist jetzt eindeutig als **Lohnvorbereitung (Steuerberater / DATEV)** gekennzeichnet.
 
 ## Deinstallieren
 
-AperioPlan lässt sich mit einem Befehl vollständig und **ohne Rückfragen** entfernen:
+AperioPlan lässt sich mit einem Befehl vollständig entfernen (mit Sicherheitsabfrage `ENTFERNEN`; für unbeaufsichtigte Skripte `--sofort` ergänzen):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/loe17/AperioPlan/main/uninstall.sh | bash
@@ -174,8 +180,8 @@ curl -fsSL https://raw.githubusercontent.com/loe17/AperioPlan/main/uninstall.sh 
 Das Skript
 
 1. **findet die Installation selbst** – auch wenn sie in einem anderen Ordner liegt,
-2. **legt automatisch eine Abschlusssicherung an** – Datenbank, Projektdateien, Sicherungen und Einstellungen im Ordner `aperioplan-abschluss-<Datum>` im Benutzerordner,
-3. wartet 10 Sekunden (Abbrechen mit Strg + C),
+2. **fragt zur Sicherheit nach** (`ENTFERNEN` eintippen; entfällt mit `--sofort`),
+3. **legt automatisch eine Abschlusssicherung an** – Datenbank, Projektdateien, Sicherungen und Einstellungen im geschützten Ordner `aperioplan-abschluss-<Datum>` im Benutzerordner (bricht ab, falls die Sicherung fehlschlägt),
 4. **entfernt** alle AperioPlan-Dienste, die Datenbank, die Zertifikate, die Programmabbilder, den Dienst für `aperioplan.local` und den Programmordner.
 
 Daten auf Netzlaufwerken und Docker selbst bleiben erhalten. Wer auch das entfernen möchte, hängt Schalter an:
@@ -185,7 +191,7 @@ Daten auf Netzlaufwerken und Docker selbst bleiben erhalten. Wer auch das entfer
 | `--ohne-sicherung` | keine Abschlusssicherung |
 | `--mit-daten` | auch Projektdateien und Sicherungen auf Netzlaufwerken löschen |
 | `--mit-docker` | Docker selbst ebenfalls deinstallieren |
-| `--sofort` | ohne die 10 Sekunden Bedenkzeit |
+| `--sofort` | ohne interaktive Bestätigung |
 
 Beispiel: `curl -fsSL https://raw.githubusercontent.com/loe17/AperioPlan/main/uninstall.sh | bash -s -- --mit-docker --sofort`
 
@@ -226,3 +232,7 @@ docs/        Handbücher, Logo, Bildschirmfotos
 ```
 
 **Fremde Quellen:** Die Lohnsteuer folgt dem amtlichen Programmablaufplan 2026 des Bundesfinanzministeriums; die Prüffälle stammen aus [canida-software/lohnsteuer](https://github.com/canida-software/lohnsteuer) (MIT-Lizenz, siehe `shared/test/fixtures/LICENSE-lohnsteuer.txt`). CO₂-Faktoren: Umweltbundesamt und BAFA/KfW-Merkblatt „CO₂-Faktoren“.
+
+## Lizenz
+
+AperioPlan steht vollständig unter der **MIT-Lizenz** (siehe [LICENSE](LICENSE)). Alle mitgelieferten Apps sind ohne Lizenzmodell oder Funktionssperren frei nutzbar.

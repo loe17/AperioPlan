@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { validIban } from '@aperio/shared';
-import { useAdminSettings } from './Settings';
+import { useAdminSettings } from '../lib/hooks';
 import { Field, useAction } from '../components/ui';
 
 const CHARTS = {

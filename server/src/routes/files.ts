@@ -10,11 +10,18 @@ import { audit } from '../services/audit';
 import { cleanRel, mimeOf, safeName, storeFile, syncFolder, TRASH_DIR, VERSIONS_DIR } from '../services/files';
 import { allocateProjectNumber, cleanFolderList, defaultTabs, tabColumns } from '../services/projects';
 
+const SAFE_INLINE_MIMES = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'text/plain; charset=utf-8', 'text/csv; charset=utf-8', 'video/mp4']);
+
 export async function sendStoredFile(ctx: AppContext, reply: FastifyReply, path: string, name: string, inline = false) {
   const st = await ctx.storage.stat(path);
   if (!st?.isFile()) throw notFound('Datei nicht gefunden');
-  reply.header('content-type', mimeOf(name));
+  const mime = mimeOf(name);
+  reply.header('content-type', mime);
   reply.header('content-length', st.size);
+  reply.header('x-content-type-options', 'nosniff');
+  if (inline && !SAFE_INLINE_MIMES.has(mime)) {
+    reply.header('content-security-policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");
+  }
   reply.header('content-disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`);
   return reply.send(ctx.storage.read(path));
 }
@@ -161,11 +168,12 @@ export default async function fileRoutes(app: FastifyInstance, ctx: AppContext) 
   app.get('/files/:id/versions', async (req) => {
     const u = requireUser(req);
     const { id } = parse(idParam, req.params);
-    const [f] = await sql<{ project_id: string | null; version: number; size: number; updated_at: Date; uploaded_by_name: string | null }[]>`
-      select f.project_id, f.version, f.size::float as size, f.updated_at, us.display_name as uploaded_by_name
+    const [f] = await sql<{ project_id: string | null; path: string; version: number; size: number; updated_at: Date; uploaded_by_name: string | null }[]>`
+      select f.project_id, f.path, f.version, f.size::float as size, f.updated_at, us.display_name as uploaded_by_name
       from files f left join users us on us.id = f.uploaded_by where f.id = ${id}`;
     if (!f) throw notFound();
     if (f.project_id) await projectAccess(sql, u, f.project_id);
+    else if (u.role !== 'admin' && !(await mayReadLoose(u, f.path))) throw notFound();
     const older = await sql`select v.version, v.size::float as size, v.created_at as "createdAt", us.display_name as "uploadedByName", v.comment
       from file_versions v left join users us on us.id = v.uploaded_by where v.file_id = ${id} order by v.version desc`;
     return [{ version: f.version, size: f.size, createdAt: f.updated_at, uploadedByName: f.uploaded_by_name, current: true }, ...older];

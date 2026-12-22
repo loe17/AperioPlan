@@ -6,7 +6,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { get, post, put, upload } from '../../lib/api';
 import { useApi } from '../../lib/hooks';
 import { fmtBytes, fmtTime } from '../../lib/format';
+import { sanitizeHtml, safeHref } from '../../lib/sanitize';
 import { Confirm, Dropdown, Empty, Modal, useAction, useToast } from '../../components/ui';
+import { usePrompt } from '../../components/PromptModal';
 import { Icon } from '../../components/Icon';
 import { resolveSignature, senderLine, type MailAccount, type SignatureData } from './types';
 
@@ -158,6 +160,7 @@ const sigBlock = (id: string, html: string) => `<div ${SIG_ATTR}="${id}">${html}
 
 export function Compose({ init, accounts, onClose, onSent }: { init: ComposeInit; accounts: MailAccount[]; onClose: () => void; onSent: (r: { queued?: boolean; message?: string; recipients: { name: string; email: string }[] }) => void }) {
   const act = useAction();
+  const ask = usePrompt();
   const toast = useToast();
   const editor = useRef<HTMLDivElement>(null);
   const [accountId, setAccountId] = useState(init.accountId ?? accounts[0]!.id);
@@ -178,7 +181,7 @@ export function Compose({ init, accounts, onClose, onSent }: { init: ComposeInit
   const sigInserted = useRef(false);
   const lastSaved = useRef('');
 
-  useEffect(() => { if (editor.current) editor.current.innerHTML = `<br>${init.html ?? ''}`; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (editor.current) editor.current.innerHTML = `<br>${sanitizeHtml(init.html ?? '')}`; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Signatur einmalig einfügen, sobald bekannt (bei Antworten über dem zitierten Text) – nicht bei Entwürfen
   useEffect(() => {
     if (!sigs || sigInserted.current || init.draftId || !editor.current) return;
@@ -187,7 +190,7 @@ export function Compose({ init, accounts, onClose, onSent }: { init: ComposeInit
     if (!s) return;
     const first = editor.current.firstChild;
     const wrap = document.createElement('div');
-    wrap.innerHTML = `<br>${sigBlock(s.id, s.html)}`;
+    wrap.innerHTML = `<br>${sigBlock(s.id, sanitizeHtml(s.html))}`;
     for (const n of [...wrap.childNodes]) editor.current.insertBefore(n, first?.nextSibling ?? null);
   }, [sigs]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -201,18 +204,21 @@ export function Compose({ init, accounts, onClose, onSent }: { init: ComposeInit
     setSaved(new Date().toISOString());
   };
   useEffect(() => { lastSaved.current = snapshot(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const saveDraftRef = useRef(saveDraft);
+  saveDraftRef.current = saveDraft;
   // Entwurf alle 20 Sekunden still sichern – nur wenn sich etwas geändert hat
-  useEffect(() => { const t = setInterval(() => { void saveDraft().catch(() => {}); }, 20000); return () => clearInterval(t); });
+  useEffect(() => { const t = setInterval(() => { void saveDraftRef.current().catch(() => {}); }, 20000); return () => clearInterval(t); }, []);
 
   const cmd = (c: string, v?: string) => { editor.current?.focus(); document.execCommand(c, false, v); };
   const insertSignature = (id: string, sigHtml: string) => {
     const el = editor.current;
     if (!el) return;
+    const safeSig = sanitizeHtml(sigHtml);
     const existing = el.querySelector(`[${SIG_ATTR}]`);
-    if (existing) { existing.outerHTML = id === 'none' ? '' : sigBlock(id, sigHtml); return; }
+    if (existing) { existing.outerHTML = id === 'none' ? '' : sigBlock(id, safeSig); return; }
     if (id === 'none') return;
     el.focus();
-    document.execCommand('insertHTML', false, sigBlock(id, sigHtml));
+    document.execCommand('insertHTML', false, sigBlock(id, safeSig));
   };
   const attach = async (files: FileList) => {
     const fd = new FormData(); for (const f of files) fd.append('file', f, f.name);
@@ -273,7 +279,7 @@ export function Compose({ init, accounts, onClose, onSent }: { init: ComposeInit
         <button className="btn ghost sm" title="Unterstrichen" onClick={() => cmd('underline')}><u>U</u></button>
         <button className="btn ghost sm" title="Aufzählung" onClick={() => cmd('insertUnorderedList')}><Icon name="list" /></button>
         <button className="btn ghost sm" title="Nummerierung" onClick={() => cmd('insertOrderedList')}>1.</button>
-        <button className="btn ghost sm" title="Link" onClick={() => { const u = prompt('Adresse des Links'); if (u) cmd('createLink', u); }}><Icon name="link" /></button>
+        <button className="btn ghost sm" title="Link" onClick={async () => { const u = await ask({ title: 'Link einfügen', label: 'Adresse des Links', placeholder: 'https://…' }); const safe = safeHref(u); if (safe) cmd('createLink', safe); }}><Icon name="link" /></button>
         <select onChange={(e) => { cmd('foreColor', e.target.value); e.target.value = ''; }} defaultValue="" style={{ width: 'auto' }}><option value="" disabled>Farbe</option><option value="#000000">Schwarz</option><option value="#c0392b">Rot</option><option value="#1d4ed8">Blau</option><option value="#15803d">Grün</option></select>
         <button className="btn ghost sm" title="Formatierung entfernen" onClick={() => cmd('removeFormat')}><Icon name="x" /></button>
         <span className="grow" />

@@ -3,7 +3,7 @@ import { useApi } from '../lib/hooks';
 import { post, put } from '../lib/api';
 import { Field, Pill, useAction, useToast } from '../components/ui';
 import { Icon } from '../components/Icon';
-import { useAdminSettings } from './Settings';
+import { useAdminSettings } from '../lib/hooks';
 
 const PROVIDERS: [string, string, string][] = [
   ['none', 'Keine Anlage', 'Nur Wählen per Klick über das Telefonprogramm des Rechners'],

@@ -6,7 +6,9 @@ import { useEffect, useRef, useState } from 'react';
 import { del, patch, post } from '../../lib/api';
 import { useApi } from '../../lib/hooks';
 import { Confirm, Empty, Field, Modal, useAction } from '../../components/ui';
+import { usePrompt } from '../../components/PromptModal';
 import { Icon } from '../../components/Icon';
+import { sanitizeHtml, safeHref } from '../../lib/sanitize';
 import { PLACEHOLDER_HELP, type SignatureData } from './types';
 
 /** Bild verkleinern (Logo) und als eingebettete Daten zurückgeben – wird beim Senden in die E-Mail eingebettet */
@@ -23,10 +25,11 @@ async function imageToDataUrl(file: File, maxWidth = 360): Promise<string> {
 }
 
 export function SignatureEditor({ value, onChange, placeholders = Object.keys(PLACEHOLDER_HELP) }: { value: string; onChange: (html: string) => void; placeholders?: string[] }) {
+  const ask = usePrompt();
   const [mode, setMode] = useState<'design' | 'html'>('design');
   const ref = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState('');
-  useEffect(() => { if (mode === 'design' && ref.current && ref.current.innerHTML !== value) ref.current.innerHTML = value; }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (mode === 'design' && ref.current && ref.current.innerHTML !== value) ref.current.innerHTML = sanitizeHtml(value); }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const t = setTimeout(() => { void post<{ html: string }>('/mailbox/signatures/preview', { html: value }).then((r) => setPreview(r.html)).catch(() => {}); }, 400);
     return () => clearTimeout(t);
@@ -48,7 +51,7 @@ export function SignatureEditor({ value, onChange, placeholders = Object.keys(PL
           <button className="btn ghost sm" title="Fett" onClick={() => cmd('bold')}><b>F</b></button>
           <button className="btn ghost sm" title="Kursiv" onClick={() => cmd('italic')}><i>K</i></button>
           <button className="btn ghost sm" title="Unterstrichen" onClick={() => cmd('underline')}><u>U</u></button>
-          <button className="btn ghost sm" title="Link" onClick={() => { const u = prompt('Adresse des Links (z. B. https://firma.de)'); if (u) cmd('createLink', u); }}><Icon name="link" /></button>
+          <button className="btn ghost sm" title="Link" onClick={async () => { const u = await ask({ title: 'Link einfügen', label: 'Adresse des Links', placeholder: 'https://firma.de' }); const safe = safeHref(u); if (safe) cmd('createLink', safe); }}><Icon name="link" /></button>
           <select onChange={(e) => { cmd('foreColor', e.target.value); e.target.value = ''; }} defaultValue="" style={{ width: 'auto' }}><option value="" disabled>Farbe</option><option value="#000000">Schwarz</option><option value="#6b7280">Grau</option><option value="#1d4ed8">Blau</option><option value="#c0392b">Rot</option><option value="#15803d">Grün</option></select>
           <select onChange={(e) => { cmd('fontSize', e.target.value); e.target.value = ''; }} defaultValue="" style={{ width: 'auto' }}><option value="" disabled>Größe</option><option value="1">klein</option><option value="2">normal</option><option value="4">groß</option></select>
           <label className="btn ghost sm" title="Bild oder Logo einfügen"><Icon name="image" /><input type="file" accept="image/png,image/jpeg,image/gif" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (f) insert(`<img src="${await imageToDataUrl(f)}" alt="">`); e.target.value = ''; }} /></label>
@@ -62,7 +65,7 @@ export function SignatureEditor({ value, onChange, placeholders = Object.keys(PL
           placeholder="Fertige HTML-Signatur hier einfügen (z. B. aus einem Signatur-Generator oder aus Outlook)" />
       )}
       <div className="small muted" style={{ margin: '8px 0 4px' }}>Vorschau mit Ihren Angaben</div>
-      <div className="sig-preview" dangerouslySetInnerHTML={{ __html: preview || '<span style="color:#888">leer</span>' }} />
+      <div className="sig-preview" dangerouslySetInnerHTML={{ __html: sanitizeHtml(preview) || '<span style="color:#888">leer</span>' }} />
     </div>
   );
 }
@@ -82,7 +85,7 @@ export function SignatureManager({ onClose, onChanged }: { onClose: () => void; 
       {data?.company && (
         <div className="card flat" style={{ marginBottom: 12 }}>
           <div className="row"><b className="grow">Firmen-Signatur</b><span className="small muted">{data.company.mode === 'mandatory' ? 'vom Unternehmen vorgegeben – wird immer verwendet' : 'vom Unternehmen bereitgestellt'}</span></div>
-          <div className="sig-preview" dangerouslySetInnerHTML={{ __html: data.company.rendered }} />
+          <div className="sig-preview" dangerouslySetInnerHTML={{ __html: sanitizeHtml(data.company.rendered) }} />
         </div>
       )}
       {!data?.items.length && <Empty icon="signature" title="Noch keine eigene Signatur">Legen Sie eine oder mehrere an – zum Beispiel „Standard“ und „Kurz für Antworten“. Welche wofür gilt, stellen Sie beim Postfach ein.</Empty>}
@@ -92,7 +95,7 @@ export function SignatureManager({ onClose, onChanged }: { onClose: () => void; 
             <button className="btn ghost sm" onClick={() => setEdit({ id: s.id, name: s.name, html: s.html })}><Icon name="edit" /> Bearbeiten</button>
             <button className="btn ghost sm danger" onClick={() => setRemove(s.id)}><Icon name="trash" /></button>
           </div>
-          <div className="sig-preview" dangerouslySetInnerHTML={{ __html: s.rendered }} />
+          <div className="sig-preview" dangerouslySetInnerHTML={{ __html: sanitizeHtml(s.rendered) }} />
         </div>
       ))}
       <div className="hint">Platzhalter wie {'{Name}'}, {'{Position}'} oder {'{Telefon}'} werden aus Ihrem Benutzerkonto und Profil gefüllt. Zeilen ohne Angabe (z. B. kein Mobiltelefon) entfallen automatisch.</div>

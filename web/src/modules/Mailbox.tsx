@@ -7,6 +7,7 @@ import { realtime } from '../lib/realtime';
 import { useCan, useSession } from '../session';
 import { fmtBytes, fmtDateTime, fmtTime } from '../lib/format';
 import { Confirm, Empty, Field, Modal, Pill, useAction, useToast } from '../components/ui';
+import { sanitizeHtml } from '../lib/sanitize';
 import { Icon } from '../components/Icon';
 import { CustomerPicker } from './CrmShared';
 import { Compose, type ComposeInit } from './mail/MailCompose';
@@ -54,6 +55,7 @@ function MailboxView({ accounts, reloadAccounts }: { accounts: MailAccount[]; re
   const [threads, setThreads] = useState(true);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
+  const [foldersOpen, setFoldersOpen] = useState(false);
   const [compose, setCompose] = useState<ComposeInit | null>(null);
   const [settings, setSettings] = useState(false);
   const [wizard, setWizard] = useState<'new' | 'fix' | null>(null);
@@ -86,7 +88,7 @@ function MailboxView({ accounts, reloadAccounts }: { accounts: MailAccount[]; re
     for (const m of list) { const k = m.threadKey ?? m.id; groups.set(k, [...(groups.get(k) ?? []), m]); }
     return [...groups.values()].map((g) => ({ m: g[0]!, count: g.length, unread: g.some((x) => !x.seen) }));
   }, [list, threads, q]);
-  const pick = (f: Folder | Special) => { if ('kind' in f) { setSpecial(f); setFolderId(null); } else { setSpecial(null); setFolderId(f.id); } setOpen(null); setSel(new Set()); };
+  const pick = (f: Folder | Special) => { if ('kind' in f) { setSpecial(f); setFolderId(null); } else { setSpecial(null); setFolderId(f.id); } setOpen(null); setSel(new Set()); setFoldersOpen(false); };
   const sentDone = (r: { queued?: boolean; message?: string; recipients: { name: string; email: string }[] }) => {
     setCompose(null);
     if (can('crm') && r.recipients.length) void unknownRecipients(r.recipients).then((list) => { if (list.length) setNewContacts(list); });
@@ -97,9 +99,13 @@ function MailboxView({ accounts, reloadAccounts }: { accounts: MailAccount[]; re
   const outboxCount = outbox?.length ?? 0;
 
   return (
-    <div className="mailbox">
+    <div className={`mailbox ${foldersOpen ? 'folders-open' : ''} ${open && !special ? 'reading' : ''}`}>
       <aside className="mb-folders">
-        <button className="btn primary" style={{ width: '100%', marginBottom: 10 }} onClick={() => setCompose({ accountId: account.id })}><Icon name="edit" /> Neue E-Mail</button>
+        <div className="row mobile-only" style={{ marginBottom: 8 }}>
+          <b className="grow">Ordner</b>
+          <button type="button" className="btn ghost sm" onClick={() => setFoldersOpen(false)}><Icon name="x" /></button>
+        </div>
+        <button className="btn primary" style={{ width: '100%', marginBottom: 10 }} onClick={() => { setCompose({ accountId: account.id }); setFoldersOpen(false); }}><Icon name="edit" /> Neue E-Mail</button>
         {accounts.length > 1 ? (
           <div className="mb-accounts">
             {accounts.map((a) => (
@@ -136,6 +142,7 @@ function MailboxView({ accounts, reloadAccounts }: { accounts: MailAccount[]; re
           : special?.kind === 'drafts' ? <DraftList items={drafts ?? []} onOpen={(d) => setCompose({ draftId: d.id, accountId: d.accountId, to: d.to, cc: d.cc, bcc: d.bcc, subject: d.subject, html: d.html, replyOf: d.replyOf ?? undefined, attachments: d.attachments })} onChanged={reloadDrafts} />
           : <>
         <div className="mb-toolbar">
+          <button type="button" className="btn sm ghost mobile-only" title="Ordner" onClick={() => setFoldersOpen(!foldersOpen)}><Icon name="menu" /></button>
           <input placeholder={`In allen Ordnern suchen …`} value={q} onChange={(e) => setQ(e.target.value)} />
           <label className="row small" title="Nur ungelesene"><input type="checkbox" checked={onlyUnread} onChange={(e) => setOnlyUnread(e.target.checked)} /> ungelesen</label>
           <label className="row small" title="Nachrichten einer Unterhaltung zusammenfassen"><input type="checkbox" checked={threads} onChange={(e) => setThreads(e.target.checked)} /> Unterhaltungen</label>
@@ -177,6 +184,11 @@ function MailboxView({ accounts, reloadAccounts }: { accounts: MailAccount[]; re
         </>}
       </section>
       <section className="mb-read">
+        {open && !special && (
+          <div className="mobile-only" style={{ padding: '10px 14px 0' }}>
+            <button type="button" className="btn sm" onClick={() => setOpen(null)}><Icon name="arrow-left" /> Zurück zur Liste</button>
+          </div>
+        )}
         {open && !special ? <ReadingPane id={open} folders={folders ?? []} onCompose={(c) => setCompose({ ...c, accountId: account.id })} onAction={(a, f) => bulk(a, [open], f)} onChanged={() => void reload()} />
           : <Empty icon="mail" title={special?.kind === 'outbox' ? 'Postausgang' : special?.kind === 'drafts' ? 'Entwürfe' : 'Nachricht auswählen'}>
             {special?.kind === 'outbox' ? 'Diese E-Mails werden automatisch nachgeschickt, sobald der Server wieder erreichbar ist.' : special?.kind === 'drafts' ? 'Ein Klick öffnet den Entwurf zum Weiterschreiben.' : 'Ziehen Sie Nachrichten auf einen Ordner, um sie zu verschieben.'}
@@ -296,7 +308,11 @@ function ReadingPane({ id, folders, onCompose, onAction, onChanged }: { id: stri
   const [task, setTask] = useState(false);
   useEffect(() => { if (m) { onChanged(); invalidate('/mailbox/folders'); } }, [m?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!m) return null;
-  const quote = `<br><br><div style="border-left:2px solid #ccc;padding-left:8px;color:#555">Am ${fmtDateTime(m.date)} schrieb ${m.from.replace(/</g, '&lt;')}:<br>${m.html ? m.html.replace(/<\/?(html|head|body)[^>]*>/gi, '') : (m.text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</div>`;
+  const safeFrom = m.from.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const quotedBody = m.html
+    ? sanitizeHtml(m.html.replace(/<\/?(html|head|body)[^>]*>/gi, ''))
+    : (m.text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>');
+  const quote = `<br><br><div style="border-left:2px solid #ccc;padding-left:8px;color:#555">Am ${fmtDateTime(m.date)} schrieb ${safeFrom}:<br>${quotedBody}</div>`;
   const re = (s: string) => (/^(re|aw):/i.test(s) ? s : `AW: ${s}`);
   const archive = folders.find((f) => f.specialUse === '\\Archive');
   return (

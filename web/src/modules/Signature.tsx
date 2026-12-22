@@ -23,8 +23,14 @@ export function SignaturePad({ onChange }: { onChange: (strokes: Stroke[]) => vo
       g.stroke();
     }
   };
-  useEffect(() => { redraw(strokes); }, [strokes]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { const f = () => redraw(strokes); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); });
+  const strokesRef = useRef(strokes);
+  strokesRef.current = strokes;
+  useEffect(() => { redraw(strokes); }, [strokes]);
+  useEffect(() => {
+    const f = () => redraw(strokesRef.current);
+    window.addEventListener('resize', f);
+    return () => window.removeEventListener('resize', f);
+  }, []);
 
   const pos = (e: React.PointerEvent): [number, number] => {
     const r = canvas.current!.getBoundingClientRect();

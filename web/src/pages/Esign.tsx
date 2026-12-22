@@ -9,7 +9,7 @@ import { fmtDate, fmtDateTime } from '../lib/format';
 import { Confirm, Empty, Field, Modal, Pill, SlideOver, Tabs, useAction, useToast } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { SignaturePad, type Stroke } from '../modules/Signature';
-import { useAdminSettings } from './Settings';
+import { useAdminSettings } from '../lib/hooks';
 import { ProjectSelect } from '../modules/Pickers';
 import { ProjectGroups, TabHead, useGrouping, type TabProps } from '../modules/ProjectApps';
 
@@ -195,8 +195,18 @@ export function PublicSignPage() {
       <div className="pub-company">{d.company}</div>
       <h1>{d.title}</h1>
       {d.message && <p style={{ whiteSpace: 'pre-wrap' }}>{d.message}</p>}
-      <iframe className="sign-doc" src={`/api/pub/sign/${token}/file`} title={d.fileName} />
-      <p className="small"><a href={`/api/pub/sign/${token}/file`} target="_blank" rel="noreferrer">{d.fileName} öffnen</a></p>
+      <div className="sign-doc-wrap">
+        <object className="sign-doc" data={`/api/pub/sign/${token}/file`} type="application/pdf" aria-label={d.fileName}>
+          <div className="card" style={{ margin: '12px 0' }}>
+            <p className="muted small" style={{ marginTop: 0 }}>Die eingebettete PDF-Vorschau wird von diesem Browser nicht unterstützt.</p>
+            <a className="btn primary" href={`/api/pub/sign/${token}/file`} target="_blank" rel="noreferrer"><Icon name="download" /> {d.fileName} öffnen / herunterladen</a>
+          </div>
+        </object>
+      </div>
+      <div className="row wrap small" style={{ margin: '8px 0 14px' }}>
+        <a className="btn sm" href={`/api/pub/sign/${token}/file`} target="_blank" rel="noreferrer"><Icon name="file" /> {d.fileName} in neuem Tab öffnen</a>
+        <a className="btn sm ghost" href={`/api/pub/sign/${token}/file`} download={d.fileName}><Icon name="download" /> Herunterladen</a>
+      </div>
       {d.signer.status === 'signed' ? <div className="card"><b>Vielen Dank – Sie haben am {fmtDateTime(d.signer.signedAt)} unterschrieben.</b>
         {d.status === 'completed' ? <p>Alle Unterschriften liegen vor. <a href={`/api/pub/sign/${token}/protocol`} target="_blank" rel="noreferrer">Signaturprotokoll herunterladen</a></p> : <p className="muted">Sie erhalten das unterschriebene Dokument per E-Mail, sobald alle unterschrieben haben.</p>}</div>
         : d.signer.status === 'declined' ? <div className="card"><b>Sie haben die Unterschrift abgelehnt.</b></div>

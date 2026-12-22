@@ -1,13 +1,15 @@
 import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useSession } from './session';
 import { I18nProvider } from './i18n';
 import { Layout } from './components/Layout';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Loading } from './components/ui';
 import { LoginPage, ChangePasswordPage } from './pages/Auth';
 import { DeskPage } from './pages/Desk';
 import { PluginPage } from './pages/Plugin';
-import { Onboarding } from './components/Onboarding';
+
+const Onboarding = lazy(() => import('./components/Onboarding').then((m) => ({ default: m.Onboarding })));
 
 const ProjectsPage = lazy(() => import('./pages/Projects'));
 const CrmPage = lazy(() => import('./pages/Crm'));
@@ -72,40 +74,63 @@ const ResourcesPage = lazy(() => import('./pages/Resources'));
 const OfficePage = lazy(() => import('./pages/Office'));
 
 export function App() {
-  const { me, loading } = useSession();
+  const { me, loading, connectionError, refresh } = useSession();
+  const { pathname } = useLocation();
   const lang = me?.locale ?? (navigator.language.startsWith('de') ? 'de' : 'en');
+
+  const wrapPublic = (node: React.ReactNode, label: string) => (
+    <I18nProvider lang={lang}>
+      <ErrorBoundary resetKey={pathname} label={label}>
+        <Suspense fallback={<Loading />}>{node}</Suspense>
+      </ErrorBoundary>
+    </I18nProvider>
+  );
 
   // Öffentliche Freigabelinks funktionieren ohne Anmeldung
   // Meeting-Gäste ohne Benutzerkonto
-  if (location.pathname.startsWith('/meet/')) {
-    return <I18nProvider lang={lang}><Suspense fallback={<Loading />}><MeetPage /></Suspense></I18nProvider>;
-  }
-  if (location.pathname.startsWith('/form/')) {
-    return <I18nProvider lang={lang}><Suspense fallback={<Loading />}><PublicFormPage /></Suspense></I18nProvider>;
-  }
-  if (location.pathname.startsWith('/kb/')) {
-    return <I18nProvider lang={lang}><Suspense fallback={<Loading />}><PublicKbPage /></Suspense></I18nProvider>;
-  }
-  if (location.pathname.startsWith('/support')) return <Suspense fallback={<Loading />}><PublicSupportPage /></Suspense>;
-  if (location.pathname.startsWith('/book/')) return <Suspense fallback={<Loading />}><PublicBookingPage /></Suspense>;
-  if (location.pathname.startsWith('/event/')) return <Suspense fallback={<Loading />}><PublicEventPage /></Suspense>;
-  if (location.pathname.startsWith('/sign/')) return <Suspense fallback={<Loading />}><PublicSignPage /></Suspense>;
-  if (location.pathname.startsWith('/jobs/')) return <Suspense fallback={<Loading />}><PublicJobPage /></Suspense>;
-  if (location.pathname.startsWith('/s/')) {
-    return <I18nProvider lang={lang}><Suspense fallback={<Loading />}><SharePage /></Suspense></I18nProvider>;
-  }
+  if (pathname.startsWith('/meet/')) return wrapPublic(<MeetPage />, 'Meeting');
+  if (pathname.startsWith('/form/')) return wrapPublic(<PublicFormPage />, 'Formular');
+  if (pathname.startsWith('/kb/')) return wrapPublic(<PublicKbPage />, 'Wissensdatenbank');
+  if (pathname.startsWith('/support')) return wrapPublic(<PublicSupportPage />, 'Support');
+  if (pathname.startsWith('/book/')) return wrapPublic(<PublicBookingPage />, 'Terminbuchung');
+  if (pathname.startsWith('/event/')) return wrapPublic(<PublicEventPage />, 'Veranstaltung');
+  if (pathname.startsWith('/sign/')) return wrapPublic(<PublicSignPage />, 'Signatur');
+  if (pathname.startsWith('/jobs/')) return wrapPublic(<PublicJobPage />, 'Stellenangebot');
+  if (pathname.startsWith('/s/')) return wrapPublic(<SharePage />, 'Freigabe');
+
   if (loading) return <Loading />;
-  if (!me) return <I18nProvider lang={lang}><LoginPage /></I18nProvider>;
-  if (me.mustChangePassword) return <I18nProvider lang={lang}><ChangePasswordPage forced /></I18nProvider>;
-  if (location.pathname.startsWith('/office/')) return <Suspense fallback={<Loading />}><OfficePage /></Suspense>;
-  if (location.pathname === '/view3d') return <Suspense fallback={<Loading />}><View3DPage /></Suspense>;
+  if (!me && connectionError) {
+    return (
+      <I18nProvider lang={lang}>
+        <div className="page" style={{ maxWidth: 480, marginTop: 80 }}>
+          <div className="card" style={{ padding: 20 }}>
+            <h2 style={{ marginBottom: 8 }}>Server vorübergehend nicht erreichbar</h2>
+            <p className="muted" style={{ marginBottom: 14 }}>{connectionError}</p>
+            <button type="button" className="btn primary" onClick={() => void refresh()}>Erneut verbinden</button>
+          </div>
+        </div>
+      </I18nProvider>
+    );
+  }
+  if (!me) return <I18nProvider lang={lang}><ErrorBoundary resetKey={pathname} label="Anmeldung"><LoginPage /></ErrorBoundary></I18nProvider>;
+  if (me.mustChangePassword) return <I18nProvider lang={lang}><ErrorBoundary resetKey={pathname} label="Passwort ändern"><ChangePasswordPage forced /></ErrorBoundary></I18nProvider>;
+  if (pathname.startsWith('/office/')) return wrapPublic(<OfficePage />, 'Dokumenteneditor');
+  if (pathname === '/view3d') return wrapPublic(<View3DPage />, '3D-Ansicht');
 
   return (
     <I18nProvider lang={lang}>
-      <Layout>
-        {!me.onboarded && me.role !== 'guest' && <Onboarding />}
-        <Suspense fallback={<Loading />}>
-          <Routes>
+      <ErrorBoundary label="Oberfläche">
+        <Layout>
+          {connectionError && (
+            <div className="locked-banner" style={{ margin: '8px 16px 0' }} role="alert">
+              <span className="grow">Verbindung zum Server vorübergehend gestört ({connectionError}).</span>
+              <button type="button" className="btn sm" onClick={() => void refresh()}>Erneut prüfen</button>
+            </div>
+          )}
+          {!me.onboarded && me.role !== 'guest' && <Suspense fallback={null}><Onboarding /></Suspense>}
+          <ErrorBoundary resetKey={pathname}>
+            <Suspense fallback={<Loading />}>
+              <Routes>
             <Route path="/" element={<DeskPage />} />
             <Route path="/projects" element={<ProjectsPage />} />
             <Route path="/projects/:id" element={<ProjectPage />} />
@@ -170,9 +195,11 @@ export function App() {
             <Route path="/settings/*" element={<SettingsPage />} />
             <Route path="/plugin/:id" element={<PluginPage />} />
             <Route path="*" element={<div className="page"><h1>Seite nicht gefunden</h1></div>} />
-          </Routes>
-        </Suspense>
-      </Layout>
+              </Routes>
+            </Suspense>
+          </ErrorBoundary>
+        </Layout>
+      </ErrorBoundary>
     </I18nProvider>
   );
 }

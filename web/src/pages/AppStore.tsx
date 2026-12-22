@@ -57,7 +57,7 @@ export default function AppStorePage() {
             <h2 style={{ marginBottom: 10 }}>{c}</h2>
             <div className="app-grid">
               {apps.map((a) => (
-                <div key={a.id} className={`app-card ${a.installed ? 'on' : ''}`} onClick={() => setOpen(a)}>
+                <button type="button" key={a.id} className={`app-card ${a.installed ? 'on' : ''}`} style={{ textAlign: 'left', font: 'inherit', color: 'inherit' }} onClick={() => setOpen(a)}>
                   <div className="app-icon"><Icon name={a.icon} size={22} /></div>
                   <div className="grow" style={{ minWidth: 0 }}>
                     <div className="row" style={{ gap: 6 }}><b>{a.name}</b>{a.source === 'plugin' && <Pill>Plugin {a.version}</Pill>}</div>
@@ -65,7 +65,7 @@ export default function AppStorePage() {
                     <div style={{ marginTop: 6 }}>{a.installed ? <Pill tone="green"><Icon name="check" /> installiert</Pill> : <Pill>verfügbar</Pill>}
                       {a.installed && !a.allowed && a.source === 'builtin' && <span className="small muted"> · für Sie nicht freigeschaltet</span>}</div>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           </section>

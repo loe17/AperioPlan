@@ -188,7 +188,7 @@ if [ "${1:-}" = "speicherort" ]; then
       ask "${C_INFO}[?]${C_0} Domäne (leer lassen, wenn keine): " ""; SMB_DOM="$REPLY"
       CRED="/root/.aperio-speicherort-$LOC"
       FSTYPE=cifs
-      OPTS="credentials=$CRED,iocharset=utf8,file_mode=0777,dir_mode=0777,noperm,_netdev,nofail"
+      OPTS="credentials=$CRED,iocharset=utf8,vers=3.0,uid=1000,gid=1000,file_mode=0660,dir_mode=0770,_netdev,nofail"
       ;;
     2)
       ask "${C_INFO}[?]${C_0} Adresse der Freigabe (server:/pfad): " ""; SRC="$REPLY"
@@ -208,8 +208,8 @@ if [ "${1:-}" = "speicherort" ]; then
     echo
     echo "  mkdir -p /mnt/aperio-$LOC"
     if [ "$FSTYPE" = cifs ]; then
-      echo "  printf 'username=%s\npassword=%s\n%s' '$SMB_USER' 'IHR-PASSWORT' '${SMB_DOM:+domain=$SMB_DOM}' > /root/.aperio-speicherort-$LOC && chmod 600 /root/.aperio-speicherort-$LOC"
-      echo "  echo '$SRC /mnt/aperio-$LOC cifs credentials=/root/.aperio-speicherort-$LOC,iocharset=utf8,file_mode=0777,dir_mode=0777,noperm,_netdev,nofail 0 0' >> /etc/fstab"
+      echo "  (umask 077 && printf 'username=%s\npassword=%s\n%s' '$SMB_USER' 'IHR-PASSWORT' '${SMB_DOM:+domain=$SMB_DOM}' > /root/.aperio-speicherort-$LOC)"
+      echo "  echo '$SRC /mnt/aperio-$LOC cifs credentials=/root/.aperio-speicherort-$LOC,iocharset=utf8,vers=3.0,uid=1000,gid=1000,file_mode=0660,dir_mode=0770,_netdev,nofail 0 0' >> /etc/fstab"
     else
       echo "  echo '$SRC /mnt/aperio-$LOC nfs _netdev,nofail 0 0' >> /etc/fstab"
     fi
@@ -223,7 +223,7 @@ if [ "${1:-}" = "speicherort" ]; then
   fi
   if [ "$FSTYPE" = cifs ]; then
     apt_install cifs-utils >/dev/null 2>&1 || apt-get install -y -qq cifs-utils >/dev/null 2>&1
-    printf 'username=%s\npassword=%s\n%s' "$SMB_USER" "$SMB_PASS" "${SMB_DOM:+domain=$SMB_DOM}" > "$CRED"; chmod 600 "$CRED"
+    ( umask 077 && printf 'username=%s\npassword=%s\n%s' "$SMB_USER" "$SMB_PASS" "${SMB_DOM:+domain=$SMB_DOM}" > "$CRED" )
   elif [ "$FSTYPE" = nfs ]; then
     apt_install nfs-common >/dev/null 2>&1 || apt-get install -y -qq nfs-common >/dev/null 2>&1
   fi
@@ -254,18 +254,19 @@ set_env() { # set_env SCHLÜSSEL WERT
 get_env() { grep -E "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2-; }
 rnd_hex() { openssl rand -hex "${1:-32}" 2>/dev/null || head -c 64 /dev/urandom | od -An -tx1 | tr -d ' \n' | head -c $(( ${1:-32} * 2 )); }
 
-OLD_DB_PASSWORD=""; OLD_BACKUP_KEY=""
+OLD_DB_PASSWORD=""; OLD_BACKUP_KEY=""; OLD_MASTER_KEY=""; OLD_TURN_SECRET=""; OLD_INIT_PASS=""
 if [ -f .env ]; then
   OLD_DB_PASSWORD="$(get_env DB_PASSWORD)"; OLD_BACKUP_KEY="$(get_env BACKUP_KEY)"
+  OLD_MASTER_KEY="$(get_env APP_MASTER_KEY)"; OLD_TURN_SECRET="$(get_env TURN_SECRET)"
+  OLD_INIT_PASS="$(get_env INIT_ADMIN_PASSWORD)"
   if no_default "Eine bestehende .env-Datei wurde gefunden. Überschreiben?"; then
-    cp .env ".env.sicherung-$(date +%Y%m%d-%H%M%S)"
-    cp .env.example .env
-    info "Alte Datei gesichert. Datenbank-Passwort und Sicherungsschlüssel werden übernommen, damit vorhandene Daten lesbar bleiben."
+    ( umask 077 && cp .env ".env.sicherung-$(date +%Y%m%d-%H%M%S)" && cp .env.example .env )
+    info "Alte Datei gesichert. Datenbank-Passwort und Schlüssel werden übernommen, damit vorhandene Daten lesbar bleiben."
   else
     info "Bestehende .env bleibt erhalten, fehlende Werte werden ergänzt."
   fi
 else
-  cp .env.example .env
+  ( umask 077 && cp .env.example .env )
 fi
 chmod 600 .env
 
@@ -274,8 +275,21 @@ DB_PASSWORD="${OLD_DB_PASSWORD}"
 BACKUP_KEY="${OLD_BACKUP_KEY}"
 NEW_BACKUP_KEY=false
 [ -z "$BACKUP_KEY" ] && { BACKUP_KEY="$(rnd_hex 32)"; NEW_BACKUP_KEY=true; }
+APP_MASTER_KEY="${OLD_MASTER_KEY}"
+[ -z "$APP_MASTER_KEY" ] && APP_MASTER_KEY="$(rnd_hex 32)"
+TURN_SECRET="${OLD_TURN_SECRET}"
+[ -z "$TURN_SECRET" ] && TURN_SECRET="$(rnd_hex 24)"
+INIT_ADMIN_PASSWORD="${OLD_INIT_PASS}"
+NEW_INIT_PASS=false
+if [ -z "$INIT_ADMIN_PASSWORD" ]; then
+  INIT_ADMIN_PASSWORD="$(rnd_hex 12)"
+  NEW_INIT_PASS=true
+fi
 set_env DB_PASSWORD "$DB_PASSWORD"
 set_env BACKUP_KEY "$BACKUP_KEY"
+set_env APP_MASTER_KEY "$APP_MASTER_KEY"
+set_env TURN_SECRET "$TURN_SECRET"
+set_env INIT_ADMIN_PASSWORD "$INIT_ADMIN_PASSWORD"
 set_env APERIO_DIR "$APERIO_DIR"
 ok "Zugangsschlüssel sind gesetzt."
 
@@ -330,10 +344,27 @@ if [ "$MODE" = 1 ]; then
       mkdir -p /usr/local/lib/aperioplan
       cat > /usr/local/lib/aperioplan/mdns.sh <<'MDNS'
 #!/bin/sh
-# Gibt den Namen aperioplan.local mit der aktuellen IP-Adresse dieses Servers im lokalen Netz bekannt.
-IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')
-[ -z "$IP" ] && IP=$(hostname -I | awk '{print $1}')
-exec /usr/bin/avahi-publish -a -R aperioplan.local "$IP"
+# Gibt den Namen aperioplan.local mit der aktuellen IP-Adresse dieses Servers im lokalen Netz bekannt
+# und aktualisiert die Bekanntgabe automatisch bei IP-Wechsel.
+cur_ip() {
+  ip route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}'
+}
+PID=""
+LAST_IP=""
+trap '[ -n "$PID" ] && kill "$PID" 2>/dev/null; exit 0' INT TERM
+while true; do
+  IP="$(cur_ip)"
+  [ -z "$IP" ] && IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  if [ -n "$IP" ] && [ "$IP" != "$LAST_IP" ]; then
+    [ -n "$PID" ] && kill "$PID" 2>/dev/null && wait "$PID" 2>/dev/null
+    /usr/bin/avahi-publish -a -R aperioplan.local "$IP" &
+    PID=$!
+    LAST_IP="$IP"
+  elif [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
+    LAST_IP=""
+  fi
+  sleep 30
+done
 MDNS
       chmod 755 /usr/local/lib/aperioplan/mdns.sh
       cat > /etc/systemd/system/aperioplan-mdns.service <<'EOF'
@@ -387,7 +418,7 @@ EOF
     DNS_API_TOKEN="$(echo "$REPLY" | tr -d '[:space:]')"
   done
   if [ "$DNS_PROVIDER" = duckdns ] && [ -n "$HOST_IP" ]; then
-    if curl -fsS "https://www.duckdns.org/update?domains=${CUSTOM_DOMAIN%.duckdns.org}&token=${DNS_API_TOKEN}&ip=${HOST_IP}" | grep -q OK; then
+    if printf 'url = "https://www.duckdns.org/update?domains=%s&token=%s&ip=%s"\n' "${CUSTOM_DOMAIN%.duckdns.org}" "$DNS_API_TOKEN" "$HOST_IP" | curl -fsS --config - | grep -q OK; then
       ok "$CUSTOM_DOMAIN zeigt jetzt auf $HOST_IP."
     else
       warn "DuckDNS hat die Adresse nicht angenommen – bitte Name und Token prüfen."
@@ -414,6 +445,7 @@ fi
 
 # ---------------------------------------------------------------- 4.3 Caddyfile
 mkdir -p ./deploy data/files data/backups data/plugins data/locations data/downloads
+chown -R 1000:1000 data/files data/backups data/plugins data/locations data/downloads 2>/dev/null || true
 SUFFIX=""; [ "$HTTPS_PORT" != 443 ] && SUFFIX=":$HTTPS_PORT"
 {
   cat <<EOF
@@ -432,19 +464,29 @@ EOF
 
 (aperioplan) {
 	encode zstd gzip
-	request_body {
-		max_size 10GB
+	@uploads path /api/*
+	handle @uploads {
+		request_body {
+			max_size 10GB
+		}
+		reverse_proxy app:3000
 	}
 	@office path /browser/* /hosting/* /cool/* /lool/*
 	handle @office {
 		reverse_proxy office:9980
 	}
 	handle {
+		request_body {
+			max_size 50MB
+		}
 		reverse_proxy app:3000
 	}
 	header {
 		X-Content-Type-Options nosniff
+		?X-Frame-Options SAMEORIGIN
 		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "geolocation=(), payment=(), usb=()"
+		?Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-src 'self' blob:; frame-ancestors 'self'; object-src 'self' blob:; base-uri 'self'"
 		-Server
 	}
 }
@@ -532,15 +574,22 @@ else
   warn "Dieser Server hat ${MEM_MB} MB Arbeitsspeicher – für Office im Browser werden mindestens 4 GB empfohlen."
   no_default "$OFFICE_Q" && OFFICE_YES=true
 fi
+OTHER_PROFILES="$(echo "$OFFICE_NOW" | tr ',' '\n' | grep -v '^office$' | grep -v '^$' | paste -sd, -)"
 if [ "$OFFICE_YES" = true ]; then
-  set_env COMPOSE_PROFILES office
+  NEW_PROFILES="${OTHER_PROFILES:+$OTHER_PROFILES,}office"
+  set_env COMPOSE_PROFILES "$NEW_PROFILES"
   set_env OFFICE_URL "https://${PRIMARY}${URL_PORT}"
   set_env OFFICE_INTERNAL_URL "http://office:9980"
   set_env OFFICE_WOPI_URL "http://app:3000"
   set_env OFFICE_SERVER_NAME "${PRIMARY}${URL_PORT}"
   ok "Office im Browser wird mit eingerichtet (Collabora Online)."
 else
-  sed -i '/^COMPOSE_PROFILES=/d; /^OFFICE_URL=/d; /^OFFICE_INTERNAL_URL=/d; /^OFFICE_WOPI_URL=/d; /^OFFICE_SERVER_NAME=/d' .env
+  if [ -n "$OTHER_PROFILES" ]; then
+    set_env COMPOSE_PROFILES "$OTHER_PROFILES"
+  else
+    sed -i '/^COMPOSE_PROFILES=/d' .env
+  fi
+  sed -i '/^OFFICE_URL=/d; /^OFFICE_INTERNAL_URL=/d; /^OFFICE_WOPI_URL=/d; /^OFFICE_SERVER_NAME=/d' .env
   info "Office im Browser bleibt aus (später: sudo ./install.sh erneut ausführen)."
 fi
 
@@ -588,11 +637,12 @@ else
   warn "Bitte diese Ausgabe und '${COMPOSE[*]} logs --tail 50 app' an den Support senden."
 fi
 
-CERT_FILE=""
+CERT_FILE=""; CERT_FP=""
 if [ "$TLS_KIND" = internal ]; then
   sleep 3
   if dc cp caddy:/data/caddy/pki/authorities/local/root.crt ./data/AperioPlan-Zertifikat.crt >/dev/null 2>&1; then
     CERT_FILE="$APERIO_DIR/data/AperioPlan-Zertifikat.crt"
+    CERT_FP="$(openssl x509 -in "$CERT_FILE" -noout -fingerprint -sha256 2>/dev/null | cut -d= -f2 || true)"
     ok "Stammzertifikat gespeichert: $CERT_FILE"
   fi
 else
@@ -630,7 +680,11 @@ if [ "$TLS_KIND" = internal ] && [ -n "$HOST_IP" ]; then
   echo "     https://${HOST_IP}${URL_PORT}"
   echo ""
 fi
-echo "Erste Anmeldung:  Benutzer ${C_B}admin${C_0} / Passwort ${C_B}admin${C_0} (wird sofort geändert)"
+if [ "$NEW_INIT_PASS" = true ]; then
+  echo "Erste Anmeldung:  Benutzer ${C_B}admin${C_0} / Passwort ${C_B}${INIT_ADMIN_PASSWORD}${C_0} (wird sofort geändert)"
+else
+  echo "Anmeldung:        Benutzer ${C_B}admin${C_0} mit Ihrem bestehenden Passwort (Erstpasswort siehe .env)"
+fi
 if [ "$TLS_KIND" = internal ]; then
   HTTP_SUFFIX=""; [ "$HTTP_PORT" != 80 ] && HTTP_SUFFIX=":$HTTP_PORT"
   cat <<EOF
@@ -645,6 +699,7 @@ Zertifikat als vertrauenswürdig hinzufügen:
   3. Browser neu starten.
 EOF
   [ -n "$CERT_FILE" ] && echo "  (Die Datei liegt auch hier: $CERT_FILE)"
+  [ -n "$CERT_FP" ] && echo "  SHA-256-Fingerabdruck zur Prüfung: $CERT_FP"
 fi
 cat <<EOF
 --------------------------------------------------------------------
@@ -652,9 +707,10 @@ EOF
 if [ "$NEW_BACKUP_KEY" = true ]; then
 cat <<EOF
 WICHTIGER SICHERHEITSHINWEIS:
-Dein generierter BACKUP_KEY lautet: ${C_B}${BACKUP_KEY}${C_0}
-Bitte sichere diesen Schlüssel an einem sicheren Ort!
-Ohne diesen Schlüssel können Sicherungen nicht wiederhergestellt werden.
+Ihr generierter BACKUP_KEY lautet: ${C_B}${BACKUP_KEY}${C_0}
+Bitte sichern Sie diesen Schlüssel (und APP_MASTER_KEY aus $APERIO_DIR/.env)
+an einem sicheren Ort! Ohne diesen Schlüssel können Sicherungen nicht
+wiederhergestellt werden.
 --------------------------------------------------------------------
 EOF
 else

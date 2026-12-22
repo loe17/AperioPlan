@@ -16,6 +16,7 @@ export default async function settingsRoutes(app: FastifyInstance, ctx: AppConte
   app.get('/settings/public', async (req) => {
     requireUser(req);
     const storage = await settings.get('storage');
+    const sys = await settings.get('system');
     return {
       company: await settings.get('company'),
       presence: await settings.get('presence'),
@@ -28,6 +29,8 @@ export default async function settingsRoutes(app: FastifyInstance, ctx: AppConte
       aiEnabled: (await settings.get('ai')).enabled || (await settings.get('ai')).providers.length > 0,
       mailEnabled: (await settings.get('mail')).enabled,
       officeEnabled: Boolean(ctx.config.officeUrl),
+      offlineMode: ctx.config.offlineMode || Boolean(sys.offlineMode),
+      stunUrls: sys.stunUrls ?? [],
       turnUrls: ctx.config.turnUrls,
     };
   });

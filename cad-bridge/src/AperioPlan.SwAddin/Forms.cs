@@ -150,7 +150,12 @@ namespace AperioPlan.SwAddin
             Shown += (s, e) => UpdatePreview();
         }
 
-        private static string CleanTitle(string t) => System.IO.Path.GetFileNameWithoutExtension(t ?? "").Replace("Teil", "").Replace("Part", "").Replace("Baugruppe", "").Replace("Assem", "").Trim(' ', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0');
+        private static string CleanTitle(string t) =>
+            System.Text.RegularExpressions.Regex.Replace(
+                System.IO.Path.GetFileNameWithoutExtension(t ?? ""),
+                @"^(?:Teil|Part|Baugruppe|Assem|Zeichnung|Drawing)\d*$",
+                "",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
 
         private void UpdatePreview()
         {

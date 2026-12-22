@@ -1,14 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace AperioPlan.Core
 {
     /// <summary>
     /// Einstellungen des CAD-Wächters in %APPDATA%\AperioPlan\cad-bridge.json.
-    /// Der API-Schlüssel wird unter Windows mit DPAPI (nur für den angemeldeten Benutzer lesbar) verschlüsselt.
+    /// Der API-Schlüssel wird unter Windows (sowohl .NET 4.8 als auch .NET 8) mit DPAPI (CurrentUser) verschlüsselt.
     /// </summary>
     public class BridgeSettings
     {
@@ -73,26 +73,74 @@ namespace AperioPlan.Core
 
         private const string Prefix = "dpapi:";
 
-        private static string Protect(string plain)
+        public static string Protect(string plain)
         {
             if (string.IsNullOrEmpty(plain)) return "";
-#if NETFRAMEWORK
-            var bytes = ProtectedData.Protect(Encoding.UTF8.GetBytes(plain), null, DataProtectionScope.CurrentUser);
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return plain;
+            var bytes = WinDpapi.Protect(Encoding.UTF8.GetBytes(plain));
             return Prefix + Convert.ToBase64String(bytes);
-#else
-            return plain;
-#endif
         }
 
-        private static string Unprotect(string stored)
+        public static string Unprotect(string stored)
         {
-            if (!stored.StartsWith(Prefix)) return stored;
-#if NETFRAMEWORK
-            var bytes = ProtectedData.Unprotect(Convert.FromBase64String(stored.Substring(Prefix.Length)), null, DataProtectionScope.CurrentUser);
+            if (string.IsNullOrEmpty(stored) || !stored.StartsWith(Prefix, StringComparison.Ordinal)) return stored ?? "";
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) throw new PlatformNotSupportedException("DPAPI nur unter Windows");
+            var bytes = WinDpapi.Unprotect(Convert.FromBase64String(stored.Substring(Prefix.Length)));
             return Encoding.UTF8.GetString(bytes);
-#else
-            throw new PlatformNotSupportedException("DPAPI nur unter Windows");
-#endif
+        }
+    }
+
+    /// <summary>Abhängigkeitsfreie Windows-DPAPI (CurrentUser) für .NET 4.8 und .NET 8 ohne NuGet-Konflikte.</summary>
+    internal static class WinDpapi
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DATA_BLOB { public int cbData; public IntPtr pbData; }
+
+        [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool CryptProtectData(ref DATA_BLOB pDataIn, string szDataDescr, IntPtr pOptionalEntropy, IntPtr pvReserved, IntPtr pPromptStruct, int dwFlags, out DATA_BLOB pDataOut);
+
+        [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool CryptUnprotectData(ref DATA_BLOB pDataIn, IntPtr ppszDataDescr, IntPtr pOptionalEntropy, IntPtr pvReserved, IntPtr pPromptStruct, int dwFlags, out DATA_BLOB pDataOut);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr LocalFree(IntPtr hMem);
+
+        public static byte[] Protect(byte[] plain)
+        {
+            var input = new DATA_BLOB { cbData = plain.Length, pbData = Marshal.AllocHGlobal(plain.Length) };
+            try
+            {
+                Marshal.Copy(plain, 0, input.pbData, plain.Length);
+                if (!CryptProtectData(ref input, null, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, out var output))
+                    throw new InvalidOperationException("DPAPI-Verschlüsselung fehlgeschlagen: " + Marshal.GetLastWin32Error());
+                try
+                {
+                    var res = new byte[output.cbData];
+                    Marshal.Copy(output.pbData, res, 0, output.cbData);
+                    return res;
+                }
+                finally { if (output.pbData != IntPtr.Zero) LocalFree(output.pbData); }
+            }
+            finally { if (input.pbData != IntPtr.Zero) Marshal.FreeHGlobal(input.pbData); }
+        }
+
+        public static byte[] Unprotect(byte[] cipher)
+        {
+            var input = new DATA_BLOB { cbData = cipher.Length, pbData = Marshal.AllocHGlobal(cipher.Length) };
+            try
+            {
+                Marshal.Copy(cipher, 0, input.pbData, cipher.Length);
+                if (!CryptUnprotectData(ref input, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, out var output))
+                    throw new InvalidOperationException("DPAPI-Entschlüsselung fehlgeschlagen: " + Marshal.GetLastWin32Error());
+                try
+                {
+                    var res = new byte[output.cbData];
+                    Marshal.Copy(output.pbData, res, 0, output.cbData);
+                    return res;
+                }
+                finally { if (output.pbData != IntPtr.Zero) LocalFree(output.pbData); }
+            }
+            finally { if (input.pbData != IntPtr.Zero) Marshal.FreeHGlobal(input.pbData); }
         }
     }
 
@@ -100,18 +148,30 @@ namespace AperioPlan.Core
     public class Workspace
     {
         public string Root { get; }
-        public Workspace(string root) { Root = Path.GetFullPath(root); }
+        private readonly string _rootWithSep;
+        public Workspace(string root)
+        {
+            Root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            _rootWithSep = Root + Path.DirectorySeparatorChar;
+        }
 
         public string LocalPath(string serverPath)
         {
             string rel = (serverPath ?? "").Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
             string full = Path.GetFullPath(Path.Combine(Root, rel));
-            if (!full.StartsWith(Root, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Pfad außerhalb des Arbeitsbereichs");
+            if (!IsInside(full)) throw new InvalidOperationException("Pfad außerhalb des Arbeitsbereichs");
             return full;
         }
 
-        public bool Contains(string localPath) =>
-            !string.IsNullOrEmpty(localPath) && Path.GetFullPath(localPath).StartsWith(Root, StringComparison.OrdinalIgnoreCase);
+        public bool Contains(string localPath)
+        {
+            if (string.IsNullOrEmpty(localPath)) return false;
+            return IsInside(Path.GetFullPath(localPath));
+        }
+
+        private bool IsInside(string fullPath) =>
+            string.Equals(fullPath, Root, StringComparison.OrdinalIgnoreCase)
+            || fullPath.StartsWith(_rootWithSep, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Schreibschutz für nicht ausgecheckte Dateien – verhindert versehentliches Überschreiben.</summary>
         public static void SetReadOnly(string file, bool readOnly)

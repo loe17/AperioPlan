@@ -70,8 +70,9 @@ export const APPS: AppInfo[] = [
     summary: 'Stempeluhr mit Pausen- und Ruhezeitregeln', features: ['Stempeln und Projektzeiten', 'Regeln nach Arbeitszeitgesetz', 'Korrekturen mit Freigabe'] },
   { id: 'absences', name: 'Urlaub', category: 'Personal', icon: 'palm', route: '/absences', legacy: true,
     summary: 'Urlaubsanträge und Urlaubskonto', features: ['Antrag und Genehmigung', 'Teamkalender'] },
-  { id: 'payroll', name: 'Lohnabrechnung', category: 'Personal', icon: 'euro', route: '/payroll', requires: ['time'],
-    summary: 'Lohn und Gehalt abrechnen, Lohnzettel erstellen, Daten an den Steuerberater', features: ['Lohnsteuer nach amtlichem Rechenweg', 'Sozialversicherung', 'Zuschläge aus der Zeiterfassung', 'Lohnzettel als PDF', 'Übergabe an DATEV'] },
+  { id: 'payroll', name: 'Lohnvorbereitung', category: 'Personal', icon: 'euro', route: '/payroll', requires: ['time'],
+    summary: 'Lohnvorbereitung (Steuerberater / DATEV): Brutto/Netto-Berechnung, Lohnzettel-Entwürfe und DATEV-/SEPA-Übergabe (ohne ELSTER/DEÜV-Meldungen)',
+    features: ['Lohnsteuer-Vorbemessung nach PAP 2026', 'Sozialversicherung (KV/RV/AV/PV) und Umlagen', 'Zuschläge aus der Zeiterfassung', 'Lohnzettel-Entwürfe als PDF', 'Übergabe an Steuerberater (DATEV & SEPA-XML)'] },
   { id: 'finance', name: 'Finanzbuchhaltung', category: 'Finanzen', icon: 'chart', route: '/finance', requires: ['crm'],
     summary: 'Offene Posten, Zahlungen, Mahnungen und Übergabe an den Steuerberater', features: ['Ausgangs- und Eingangsrechnungen', 'Kontoauszug abgleichen', 'Mahnungen', 'Umsatzsteuer-Übersicht', 'DATEV-Export'] },
   { id: 'maintenance', name: 'Instandhaltung', category: 'Produktion & Service', icon: 'wrench', route: '/maintenance', requires: ['inventory'],
@@ -160,6 +161,6 @@ export const DASHBOARD_WIDGETS = ['clock', 'weather', 'tasks', 'stamp', 'today',
 export type DashboardWidgetType = (typeof DASHBOARD_WIDGETS)[number];
 export interface DashboardWidget { id: string; type: DashboardWidgetType; size: 1 | 2 | 3 | 4; config?: Record<string, unknown> }
 export const DEFAULT_DASHBOARD: DashboardWidget[] = [
-  { id: 'w1', type: 'clock', size: 1 }, { id: 'w2', type: 'stamp', size: 1 }, { id: 'w3', type: 'weather', size: 2 },
-  { id: 'w4', type: 'tasks', size: 2 }, { id: 'w5', type: 'today', size: 2 }, { id: 'w6', type: 'favorites', size: 4 },
+  { id: 'w1', type: 'stamp', size: 1 }, { id: 'w2', type: 'stats', size: 3 },
+  { id: 'w3', type: 'tasks', size: 2 }, { id: 'w4', type: 'today', size: 2 }, { id: 'w5', type: 'favorites', size: 4 },
 ];

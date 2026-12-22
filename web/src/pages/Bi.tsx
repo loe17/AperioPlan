@@ -30,7 +30,7 @@ export default function BiPage() {
   const pinned = reports?.filter((r) => r.pinned) ?? [];
   return (
     <div className="page wide">
-      <div className="page-head"><div><h1>Auswertungen</h1><div className="sub">Berichte und Diagramme aus deinen Daten</div></div>
+      <div className="page-head"><div><h1>Auswertungen</h1><div className="sub">Berichte und Diagramme aus Ihren Daten</div></div>
         <div className="actions"><button className="btn primary" onClick={() => { setEdit(null); setTab('build'); }}><Icon name="plus" /> Bericht</button></div></div>
       <Tabs value={tab} onChange={setTab} tabs={[{ id: 'board', label: 'Übersicht' }, { id: 'build', label: edit ? `Bericht: ${edit.name}` : 'Bericht erstellen' }]} />
       {tab === 'board' && (reports && !pinned.length ? <Empty icon="chart" title="Noch keine Berichte angeheftet">Unter „Bericht erstellen“ Datenquelle, Gruppierung und Kennzahl wählen, dann speichern – angeheftete Berichte erscheinen hier.</Empty>

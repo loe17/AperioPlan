@@ -3,7 +3,7 @@ const InvoicingSettings = lazy(() => import('./SettingsInvoicing'));
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Route, Routes, Navigate, useLocation } from 'react-router-dom';
 import { APP_VERSION, ROLES, TOOLS, TOOL_LABELS, NUMBER_TOKENS, formatNumberPattern, validateNumberPattern, TASK_STATUSES } from '@aperio/shared';
-import { useApi, rememberedTab, rememberTab } from '../lib/hooks';
+import { useApi, useAdminSettings, rememberedTab, rememberTab } from '../lib/hooks';
 import { api, del, get, patch, post, put, invalidate } from '../lib/api';
 import { useCrumbs } from '../components/Layout';
 import { useSession, useCan, useModuleOk } from '../session';
@@ -35,11 +35,15 @@ export default function SettingsPage() {
   useCrumbs([{ label: `${t('Einstellungen')}` }]);
   const admin = me?.role === 'admin';
   const loc = useLocation();
-  useEffect(() => { if (loc.pathname.startsWith('/settings/')) rememberTab('settings', loc.pathname); }, [loc.pathname]);
+  const [navOpen, setNavOpen] = useState(false);
+  useEffect(() => { if (loc.pathname.startsWith('/settings/')) rememberTab('settings', loc.pathname); setNavOpen(false); }, [loc.pathname]);
   const last = rememberedTab('settings');
   return (
-    <div className="page wide" style={{ display: 'flex', gap: 28, alignItems: 'flex-start' }}>
-      <div style={{ width: 220, flex: 'none', position: 'sticky', top: 0 }}>
+    <div className="page wide settings-layout">
+      <button type="button" className="btn sm mobile-only" onClick={() => setNavOpen(!navOpen)}>
+        <Icon name="menu" /> {navOpen ? 'Menü schließen' : 'Einstellungsmenü'}
+      </button>
+      <div className={`settings-nav ${navOpen ? '' : 'closed'}`}>
         <div className="nav-title">Persönlich</div>
         <SettingsNav to="/settings/profile"><Icon name="user" /> {t('Profil')}</SettingsNav>
         <SettingsNav to="/settings/security"><Icon name="shield" /> Sicherheit</SettingsNav>
@@ -59,7 +63,7 @@ export default function SettingsPage() {
           {can('crm') && <SettingsNav to="/settings/invoicing"><Icon name="file-text" /> Rechnungen</SettingsNav>}
           {can('time') && <SettingsNav to="/settings/time"><Icon name="timer" /> Zeiterfassung &amp; Regeln</SettingsNav>}
           <SettingsNav to="/settings/holidays"><Icon name="holiday" /> Feiertage</SettingsNav>
-          <SettingsNav to="/settings/ldap"><Icon name="building" /> {t('Firmen-Login')} (LDAP)</SettingsNav>
+          <SettingsNav to="/settings/ldap"><Icon name="building" /> {t('Firmen-Login')} (LDAP / SSO)</SettingsNav>
           <SettingsNav to="/settings/mail"><Icon name="mail" /> E-Mail-Versand (System)</SettingsNav>
           <SettingsNav to="/settings/mail-signature"><Icon name="signature" /> Firmen-Signatur</SettingsNav>
           <SettingsNav to="/settings/mail-login"><Icon name="key" /> E-Mail-Anmeldung</SettingsNav>
@@ -110,27 +114,62 @@ export default function SettingsPage() {
   );
 }
 
+const TOKEN_SCOPES: [string, string][] = [
+  ['cad', 'CAD-Bridge'],
+  ['pcb', 'PCB-Bridge'],
+  ['remote-helper', 'Fernsteuerung'],
+  ['read', 'Nur lesen'],
+];
+
 function Tokens() {
   const act = useAction();
   const { data, reload } = useApi<any[]>('/me/tokens');
   const [name, setName] = useState('CAD-Wächter');
+  const [scopes, setScopes] = useState<string[]>([]);
+  const [expiresInDays, setExpiresInDays] = useState<string>('');
   const [created, setCreated] = useState<string | null>(null);
+  const toggleScope = (sc: string) => setScopes((cur) => (cur.includes(sc) ? cur.filter((x) => x !== sc) : [...cur, sc]));
   return (
-    <div style={{ maxWidth: 720 }}>
+    <div style={{ maxWidth: 780 }}>
       <h1 style={{ marginBottom: 8 }}>API-Schlüssel</h1>
-      <p className="muted">Für den CAD-Wächter, das Hilfsprogramm zur Fernsteuerung im Videoanruf und für eigene Erweiterungen. Ein Schlüssel handelt mit Ihren Rechten.</p>
-      <div className="row" style={{ margin: '14px 0' }}>
-        <input value={name} onChange={(e) => setName(e.target.value)} style={{ maxWidth: 280 }} />
-        <button className="btn primary" onClick={async () => { const r = await act(() => post('/me/tokens', { name })); if (r) { setCreated(r.token); reload(); } }}>Schlüssel erzeugen</button>
+      <p className="muted">Für den CAD-Wächter, das Hilfsprogramm zur Fernsteuerung im Videoanruf und für eigene Erweiterungen. Optional lassen sich Berechtigungen (Scopes) und eine Gültigkeitsdauer einschränken.</p>
+      <div className="card flat" style={{ margin: '14px 0' }}>
+        <div className="row wrap" style={{ marginBottom: 10 }}>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Bezeichnung" style={{ maxWidth: 260 }} />
+          <select value={expiresInDays} onChange={(e) => setExpiresInDays(e.target.value)} style={{ width: 'auto' }}>
+            <option value="">Unbegrenzt gültig</option>
+            <option value="30">Gültig: 30 Tage</option>
+            <option value="90">Gültig: 90 Tage</option>
+            <option value="365">Gültig: 1 Jahr</option>
+          </select>
+          <button className="btn primary" disabled={!name.trim()} onClick={async () => {
+            const r = await act(() => post('/me/tokens', { name: name.trim(), scopes, expiresInDays: expiresInDays ? Number(expiresInDays) : null }));
+            if (r) { setCreated(r.token); reload(); }
+          }}>Schlüssel erzeugen</button>
+        </div>
+        <div className="row wrap small" style={{ gap: 12 }}>
+          <span className="muted">Bereiche (leer = Vollzugriff):</span>
+          {TOKEN_SCOPES.map(([k, l]) => (
+            <label key={k} className="row" style={{ gap: 4 }}>
+              <input type="checkbox" checked={scopes.includes(k)} onChange={() => toggleScope(k)} /> {l}
+            </label>
+          ))}
+        </div>
       </div>
       {created && <div className="card" style={{ borderColor: 'var(--green)', marginBottom: 14 }}>
         <b>Neuer Schlüssel – nur jetzt sichtbar:</b><div className="mono" style={{ wordBreak: 'break-all', margin: '6px 0' }}>{created}</div>
         <button className="btn sm" onClick={() => navigator.clipboard.writeText(created)}>Kopieren</button>
       </div>}
       {!data?.length ? <Empty icon="key" title="Keine Schlüssel" /> : (
-        <div className="table-wrap"><table className="table"><thead><tr><th>Name</th><th>Erstellt</th><th>Zuletzt benutzt</th><th /></tr></thead><tbody>
-          {data.map((k) => <tr key={k.id}><td>{k.name}</td><td>{fmtDateTime(k.createdAt)}</td><td>{fmtDateTime(k.lastUsedAt)}</td>
-            <td><button className="btn sm danger" onClick={async () => { await del(`/me/tokens/${k.id}`); reload(); }}>Widerrufen</button></td></tr>)}
+        <div className="table-wrap"><table className="table"><thead><tr><th>Name</th><th>Bereiche</th><th>Ablauf</th><th>Erstellt</th><th>Zuletzt benutzt</th><th /></tr></thead><tbody>
+          {data.map((k) => <tr key={k.id}>
+            <td>{k.name}</td>
+            <td className="small">{k.scopes?.length ? k.scopes.map((s: string) => <Pill key={s}>{s}</Pill>) : <span className="muted">Vollzugriff</span>}</td>
+            <td className="small muted">{k.expiresAt ? fmtDateTime(k.expiresAt) : 'unbegrenzt'}</td>
+            <td className="small">{fmtDateTime(k.createdAt)}</td>
+            <td className="small">{fmtDateTime(k.lastUsedAt)}</td>
+            <td><button className="btn sm danger" onClick={async () => { await del(`/me/tokens/${k.id}`); reload(); }}>Widerrufen</button></td>
+          </tr>)}
         </tbody></table></div>
       )}
     </div>
@@ -317,12 +356,7 @@ function Teams() {
   );
 }
 
-export function useAdminSettings<K extends string>(key: K) {
-  const [value, setValue] = useState<any>(null);
-  const load = () => get('/settings').then((s) => setValue(s[key]));
-  useEffect(() => { void load(); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  return { value, setValue, reload: load, save: (v: any) => put(`/settings/${key}`, v).then(() => { invalidate('/settings'); return load(); }) };
-}
+export { useAdminSettings } from '../lib/hooks';
 
 /** Nummernkreise der Anwendungen (Schlüssel, Bezeichnung, Anwendung) */
 const NUMBER_KEYS: [string, string, string][] = [['maintenance', 'Instandhaltungsaufträge', 'maintenance'], ['qmPlan', 'Prüfpläne', 'quality'], ['inspection', 'Prüfungen', 'quality'],
@@ -343,7 +377,8 @@ function General() {
   const kanban = useAdminSettings('kanbanTemplate');
   const nums = useAdminSettings('numbers');
   const letter = useAdminSettings('letterhead');
-  if (!nums.value || !letter.value) return null;
+  const sys = useAdminSettings('system');
+  if (!nums.value || !letter.value || !sys.value) return null;
   if (!company.value || !numbers.value || !modules.value || !time.value || !presence.value || !kanban.value) return null;
   const n = numbers.value;
   return (
@@ -413,6 +448,17 @@ function General() {
         <Field label="Orange nach Minuten ohne Eingabe" hint="Standard: 10"><input type="number" min={1} max={240} value={presence.value.idleMinutes} onChange={(e) => presence.setValue({ ...presence.value, idleMinutes: Number(e.target.value) })} /></Field>
       </div>
       <button className="btn primary" onClick={async () => { await act(() => presence.save(presence.value), 'Gespeichert'); refreshLists(); }}>Speichern</button>
+
+      <h2 style={{ margin: '28px 0 10px' }}>Betrieb &amp; Datenschutz (Offline-Modus / Air-Gap)</h2>
+      <p className="muted">Im Offline-Modus baut AperioPlan keinerlei automatische Verbindungen zu externen Diensten (Wetter/Open-Meteo, GitHub-Updateprüfung, öffentliches Google-STUN) auf.</p>
+      <label className="row" style={{ marginBottom: 12 }}>
+        <input type="checkbox" checked={Boolean(sys.value.offlineMode)} onChange={(e) => sys.setValue({ ...sys.value, offlineMode: e.target.checked })} />
+        Strikten Offline-Modus aktivieren
+      </label>
+      <Field label="Eigene STUN-Server (optional, eine Adresse pro Zeile)" hint="z. B. stun:turn.firma.local:3478 – ersetzt den öffentlichen STUN-Server bei Videoanrufen">
+        <textarea rows={2} className="mono" value={(sys.value.stunUrls ?? []).join('\n')} onChange={(e) => sys.setValue({ ...sys.value, stunUrls: e.target.value.split('\n').map((x) => x.trim()).filter(Boolean) })} />
+      </Field>
+      <button className="btn primary" onClick={async () => { await act(() => sys.save(sys.value), 'Gespeichert'); refreshLists(); }}>Speichern</button>
     </div>
   );
 }
@@ -464,15 +510,19 @@ function ProjectNumberEditor({ value: n, onChange }: { value: any; onChange: (v:
 function Ldap() {
   const act = useAction();
   const s = useAdminSettings('ldap');
+  const oidc = useAdminSettings('oidc');
   const [result, setResult] = useState<string | null>(null);
-  if (!s.value) return null;
+  if (!s.value || !oidc.value) return null;
   const v = s.value;
+  const ov = oidc.value;
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => s.setValue({ ...v, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+  const setOidc = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => oidc.setValue({ ...ov, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   return (
-    <div style={{ maxWidth: 720 }}>
-      <h1 style={{ marginBottom: 8 }}>Firmen-Login (Active Directory / LDAP)</h1>
-      <p className="muted">Mitarbeiter melden sich mit ihren gewohnten Windows-Zugangsdaten an. Beim ersten Login wird automatisch ein Konto angelegt.</p>
-      <label className="row" style={{ margin: '12px 0' }}><input type="checkbox" checked={v.enabled} onChange={set('enabled')} /> Firmen-Login aktivieren</label>
+    <div style={{ maxWidth: 740 }}>
+      <h1 style={{ marginBottom: 8 }}>Firmen-Login (LDAP &amp; OpenID Connect SSO)</h1>
+      <p className="muted">Mitarbeiter melden sich mit ihren gewohnten Firmen-Zugangsdaten (Active Directory / LDAP) oder per Single Sign-On (OIDC: Keycloak, Authentik, Microsoft Entra ID, Authelia) an.</p>
+      <h2 style={{ margin: '18px 0 8px' }}>Active Directory / LDAP</h2>
+      <label className="row" style={{ margin: '10px 0' }}><input type="checkbox" checked={v.enabled} onChange={set('enabled')} /> LDAP-Anmeldung aktivieren</label>
       <div className="grid2">
         <Field label="Server-Adresse" hint="z. B. ldaps://dc01.firma.local:636"><input value={v.url} onChange={set('url')} /></Field>
         <Field label="Basis-DN" hint="z. B. DC=firma,DC=local"><input value={v.baseDn} onChange={set('baseDn')} /></Field>
@@ -486,10 +536,25 @@ function Ldap() {
       </div>
       <label className="row" style={{ marginBottom: 12 }}><input type="checkbox" checked={v.tlsRejectUnauthorized} onChange={set('tlsRejectUnauthorized')} /> Zertifikat des Servers prüfen</label>
       <div className="row">
-        <button className="btn primary" onClick={() => act(() => s.save(v), 'Gespeichert')}>Speichern</button>
+        <button className="btn primary" onClick={() => act(() => s.save(v), 'LDAP gespeichert')}>LDAP speichern</button>
         <button className="btn" onClick={async () => { const r = await act(() => post('/settings/ldap/test', v)); if (r) setResult(r.message); }}>Verbindung testen</button>
       </div>
       {result && <div className="card" style={{ marginTop: 12 }}>{result}</div>}
+
+      <h2 style={{ margin: '32px 0 8px' }}>Single Sign-On (OpenID Connect / OIDC)</h2>
+      <p className="muted">Redirect-URI für Ihren Identity Provider: <code className="mono">{location.origin}/api/auth/oidc/callback</code></p>
+      <label className="row" style={{ margin: '10px 0' }}><input type="checkbox" checked={Boolean(ov.enabled)} onChange={setOidc('enabled')} /> OIDC Single Sign-On aktivieren</label>
+      <div className="grid2">
+        <Field label="Schaltflächen-Text"><input value={ov.label ?? ''} onChange={setOidc('label')} placeholder="Mit Firmenkonto (SSO) anmelden" /></Field>
+        <Field label="Issuer-URL" hint="Basis-URL ohne /.well-known/openid-configuration"><input value={ov.issuerUrl ?? ''} onChange={setOidc('issuerUrl')} placeholder="https://auth.firma.de/realms/firma" /></Field>
+        <Field label="Client-ID"><input value={ov.clientId ?? ''} onChange={setOidc('clientId')} /></Field>
+        <Field label="Client-Secret" hint="optional bei Public Clients mit PKCE"><input type="password" value={ov.clientSecret ?? ''} onChange={setOidc('clientSecret')} /></Field>
+        <Field label="Scopes"><input className="mono" value={ov.scopes ?? 'openid profile email'} onChange={setOidc('scopes')} /></Field>
+        <Field label="Gruppe → Administrator (optional)"><input value={ov.adminGroup ?? ''} onChange={setOidc('adminGroup')} /></Field>
+        <Field label="Gruppe → Teamleitung (optional)"><input value={ov.teamleadGroup ?? ''} onChange={setOidc('teamleadGroup')} /></Field>
+      </div>
+      <label className="row" style={{ marginBottom: 12 }}><input type="checkbox" checked={ov.autoCreate !== false} onChange={setOidc('autoCreate')} /> Neue Benutzer bei der ersten SSO-Anmeldung automatisch anlegen</label>
+      <button className="btn primary" onClick={() => act(() => oidc.save(ov), 'OIDC gespeichert')}>OIDC speichern</button>
     </div>
   );
 }

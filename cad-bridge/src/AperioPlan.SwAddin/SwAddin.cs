@@ -343,6 +343,17 @@ namespace AperioPlan.SwAddin
                 api.Download($"/cad/items/{r.Id}/download", tmp);
                 if (!SwHelpers.SameContent(tmp, local))
                 {
+                    if (doc.GetSaveFlag())
+                    {
+                        var saveChoice = _sw.SendMsgToUser2(
+                            "Die lokal geöffnete Datei enthält ungespeicherte Änderungen, aber auf dem Server liegt ein neuerer Stand.\n\nMöchten Sie die lokalen Änderungen verwerfen und den Server-Stand laden?",
+                            (int)swMessageBoxIcon_e.swMbQuestion, (int)swMessageBoxBtn_e.swMbYesNo);
+                        if (saveChoice != (int)swMessageBoxResult_e.swMbHitYes)
+                        {
+                            SetStatus("Auschecken abgebrochen (ungespeicherte Änderungen)");
+                            return;
+                        }
+                    }
                     _sw.CloseDoc(doc.GetTitle());
                     Workspace.SetReadOnly(local, false);
                     File.Copy(tmp, local, true);

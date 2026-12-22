@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Server, Web & Tests
@@ -31,17 +34,33 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm --filter ./web test
       - run: pnpm build
+      - name: Sicherheitsprüfung Abhängigkeiten
+        continue-on-error: true
+        run: pnpm audit --audit-level=high
 
   cad-bridge:
-    name: CAD-Wächter (Core + CLI)
+    name: CAD- / PCB-Bridge (C# Build & Tests)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - run: dotnet build cad-bridge/src/AperioPlan.Cli/AperioPlan.Cli.csproj -c Release
+      - run: dotnet build cad-bridge/src/AperioPlan.Core/AperioPlan.Core.csproj -c Release -f net8.0
+      - run: dotnet build cad-bridge/src/AperioPlan.Cli/AperioPlan.Cli.csproj -c Release -f net8.0
+      - run: dotnet build cad-bridge/src/AperioPlan.PcbBridge/AperioPlan.PcbBridge.csproj -c Release
+      - run: dotnet build cad-bridge/src/AperioPlan.ViewConverter/AperioPlan.ViewConverter.csproj -c Release
+      - run: dotnet test cad-bridge/tests/AperioPlan.Core.Tests/AperioPlan.Core.Tests.csproj -c Release
+
+  shellcheck:
+    name: Shell-Skripte (ShellCheck)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ShellCheck prüfen
+        run: shellcheck -S warning install.sh uninstall.sh deploy/updater.sh
 
   docker:
     name: Docker-Abbild

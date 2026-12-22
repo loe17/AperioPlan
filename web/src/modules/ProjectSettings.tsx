@@ -46,6 +46,14 @@ export function ProjectSettings({ project }: { project: any }) {
             <option value="company">Ganze Firma</option><option value="team">Nur Team</option><option value="members">Nur Projektmitglieder</option>
           </select>
         </Field>
+        {p.visibility === 'company' && (
+          <Field label="Bearbeitungsrecht (Ganze Firma)" hint="Deaktiviert = Kollegen außerhalb der Mitgliederliste können nur lesen.">
+            <label className="row" style={{ paddingTop: 6 }}>
+              <input type="checkbox" checked={p.allowCompanyEdit !== false} onChange={(e) => setP({ ...p, allowCompanyEdit: e.target.checked })} />
+              Alle Mitarbeiter dürfen bearbeiten
+            </label>
+          </Field>
+        )}
         <Field label="Kunde" hint="aus dem CRM">{p.customerId || !p.customer ? <CustomerPicker value={p.customerId ? { id: p.customerId, name: p.customer, number: p.customerNumber } : null}
           onChange={(c) => setP({ ...p, customerId: c?.id ?? null, customer: c?.name ?? '', customerNumber: c?.number, customerContactId: null })} />
           : <div className="row"><input value={p.customer} onChange={set('customer')} /><span className="small muted">noch nicht im CRM</span></div>}</Field>
@@ -62,7 +70,7 @@ export function ProjectSettings({ project }: { project: any }) {
       <div className="spacer" />
       <button className="btn primary" onClick={async () => {
         await act(() => patch(`/projects/${project.id}`, {
-          name: p.name, icon: p.icon, status: p.status, teamId: p.teamId || null, visibility: p.visibility, ...(p.customerId !== project.customerId ? { customerId: p.customerId ?? null } : p.customerId ? {} : { customer: p.customer }),
+          name: p.name, icon: p.icon, status: p.status, teamId: p.teamId || null, visibility: p.visibility, allowCompanyEdit: p.allowCompanyEdit !== false, ...(p.customerId !== project.customerId ? { customerId: p.customerId ?? null } : p.customerId ? {} : { customer: p.customer }),
           startDate: p.startDate || null, dueDate: p.dueDate || null, description: p.description, modules: p.modules, budget: p.budget ?? null, aiProviderId: p.aiProviderId || null,
         }), 'Projekt gespeichert');
         invalidate('/projects');

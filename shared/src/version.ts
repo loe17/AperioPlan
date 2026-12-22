@@ -1,5 +1,5 @@
 /**
- * Versionsnummer und Änderungsprotokoll ("Was ist neu?", Kapitel 4).
+ * Versionsnummer und Änderungsprotokoll ("Was ist neu?").
  * Bei jeder neuen Version oben einen Eintrag ergänzen und APP_VERSION anheben.
  * Zählung: 0.x = Entwicklungsstand vor der ersten offiziellen Fassung (1.0.0).
  */
@@ -11,6 +11,26 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '0.5.0',
+    date: '2026-12-22',
+    title: 'Sicherheits- und Plattform-Härtung, OIDC-SSO, Offline-Modus, Aufgaben-Checklisten und MIT-Lizenz',
+    changes: [
+      { type: 'neu', text: 'MIT-Lizenz für das gesamte Projekt (offen ohne Lizenzmodell); Sprachstatus klar als „Deutsch (Englisch in Vorbereitung)“ gekennzeichnet' },
+      { type: 'neu', text: 'Firmen-Anmeldung über OpenID Connect (OIDC SSO mit PKCE und JWKS) zusätzlich zu Active Directory / LDAP' },
+      { type: 'neu', text: 'Aufgaben-Checklisten (Abhaken, Fortschrittsanzeige), Rich-Text-Beschreibung und strukturierte Abhängigkeiten im Aufgaben-Fenster' },
+      { type: 'neu', text: 'Bereichsgebundene API-Schlüssel (Scoped Tokens für CAD, PCB, Fernhilfe oder Nur-Lesen) mit Ablaufdatum' },
+      { type: 'neu', text: 'Strikter Offline- / Air-Gap-Modus (Einstellungen → System): unterbindet externe STUN-, KI- und Kartenanfragen vollständig' },
+      { type: 'neu', text: 'Kategorisierte Seitenleiste mit Schnellfilter für alle 43 Apps sowie erweiterte Blitzsuche (Strg + K) über Apps, Projekte, Aufgaben, CRM, Einkauf, Lager, Wiki, CAD und Tickets' },
+      { type: 'neu', text: 'Optionaler LiveKit-SFU-Betrieb für größere Videokonferenzen sowie zeitlich begrenzte Coturn-HMAC-Zugangsdaten' },
+      { type: 'verbessert', text: 'Vollständige Zugriffs- und Sicherheits-Härtung: lückenlose App-Berechtigungsprüfung für alle 43 Apps, isolierte Plugin-Sandbox mit signierten Asset-Tokens, HTML-/Link-Bereinigung (DOMPurify / sanitize-html), SSRF-Schutz, HKDF-Schlüsselableitung (APP_MASTER_KEY) und GoBD-konforme Rechnungssperre mit Stornobuchung' },
+      { type: 'verbessert', text: 'Gantt-Diagramm mit UTC-Zeitrechnung (sommerzeitfest), Zoom-Stufen und Touch-/Stift-Unterstützung; Kanban mit Tastatur- und Touch-Spaltenwechsel; QR-Scanner mit Software-Fallback' },
+      { type: 'verbessert', text: 'Transaktionale Wiederherstellung mit Integritätsprüfung, Nicht-Root-Container, zufälliges Erstpasswort im Installationsskript und Sicherheitsabfrage „ENTFERNEN“ bei der Deinstallation' },
+      { type: 'verbessert', text: 'Lohnmodul klar als „Lohnvorbereitung (Steuerberater / DATEV)“ abgegrenzt (ohne ELSTER-/DEÜV-Meldungen)' },
+      { type: 'behoben', text: 'Fehlertoleranz durch Error-Boundaries auf App-, Routen- und Widget-Ebene; alle Browser-Prompt-Dialoge durch zugängliche Modals mit Escape-Stack und Fokus-Falle ersetzt' },
+      { type: 'behoben', text: 'Balkendiagramme (hbar) und Kennzahl „Offene Aufgaben“ in den Auswertungen, Dunkelmodus-Kontraste sowie Token-Isolation und Zertifikatsprüfung in der CAD-/PCB-Bridge' },
+    ],
+  },
   {
     version: '0.4.0',
     date: '2026-11-07',

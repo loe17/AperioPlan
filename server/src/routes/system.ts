@@ -20,6 +20,13 @@ export default async function systemRoutes(app: FastifyInstance, ctx: AppContext
   app.get('/public-info', async () => {
     const company = await ctx.settings.get('company');
     const ldap = await ctx.settings.get('ldap');
-    return { version: APP_VERSION, company: company.name, ldapEnabled: ldap.enabled };
+    const oidc = await ctx.settings.get('oidc');
+    return {
+      version: APP_VERSION,
+      company: company.name,
+      ldapEnabled: ldap.enabled,
+      oidcEnabled: Boolean(oidc.enabled && oidc.issuerUrl && oidc.clientId),
+      oidcLabel: oidc.label || 'Mit Firmenkonto (SSO) anmelden',
+    };
   });
 }

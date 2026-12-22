@@ -134,34 +134,46 @@ export async function renderInvoicePdf(ctx: AppContext, l: Loaded, e: EInvoice, 
   return pdf.toBuffer();
 }
 
-/** Festschreiben: Nummer, Datum, Fälligkeit, Summen, PDF und XML – danach unveränderbar */
+/** Festschreiben: Nummer, Datum, Fälligkeit, Summen, PDF und XML – atomar mit Zeilensperre, danach unveränderbar */
 export async function finalizeInvoice(ctx: AppContext, u: AuthUser, id: string) {
   const { sql, storage } = ctx;
-  const l = await loadInvoice(ctx, id);
-  if (l.inv.status !== 'draft') throw badRequest('Die Rechnung ist bereits festgeschrieben.');
   const s = await ctx.settings.get('invoicing');
-  const issue = l.inv.invoice_date ?? today();
-  const due = l.inv.kind === 'credit' ? null : l.inv.due_date ?? dueDate(issue, s.dueDays);
-  const terms = l.inv.kind === 'credit' ? 'Der Betrag wird mit offenen Forderungen verrechnet oder erstattet.' : l.inv.payment_terms || await paymentTermsText(ctx, issue, due!);
-  // Prüfen mit Platzhalter-Nummer, damit bei Fehlern keine Nummer verbraucht wird
-  const probe = await toEInvoice(ctx, l, 'PRUEFUNG', issue, due, terms);
-  const problems = checkEInvoice(probe);
-  if (problems.length) throw Object.assign(badRequest(`Die Rechnung kann noch nicht festgeschrieben werden: ${problems.join('; ')}`), { details: { problems } });
   const nums = await ctx.settings.get('numbers');
-  const number = await nextNumber(sql, 'invoice', nums.invoice, async (x) => (await sql`select 1 from crm_invoices where number = ${x}`).length > 0, { customer: l.account.number });
-  const e = { ...probe, number };
-  const xml = l.inv.format === 'pdf' ? null : buildCii(e);
-  const pdf = await renderInvoicePdf(ctx, l, e, l.inv.format === 'zugferd' ? xml : null);
-  const base = `.aperio/invoices/${issue.slice(0, 4)}/${safeName(number)}`;
-  await storage.write(`${base}.pdf`, Readable.from(pdf));
-  if (xml) await storage.write(`${base}.xml`, Readable.from(Buffer.from(xml, 'utf8')));
-  const t = invoiceTotals(l.inv.positions, Number(l.inv.vat_rate), l.inv.tax_mode);
-  await sql`update crm_invoices set number = ${number}, status = 'open', invoice_date = ${issue}, due_date = ${due}, payment_terms = ${terms},
-    total_net = ${t.net}, total_tax = ${t.tax}, total_gross = ${t.gross}, prepaid = ${e.prepaid ?? 0},
-    pdf_path = ${`${base}.pdf`}, xml_path = ${xml ? `${base}.xml` : null}, finalized_at = now(), finalized_by = ${u.id}, updated_at = now() where id = ${id}`;
-  await audit(sql, u, { action: 'crm.invoice.finalize', entityType: 'crm_invoice', entityId: id, projectId: l.inv.project_id ?? undefined, summary: `${INVOICE_KIND[l.inv.kind]} ${number} über ${eur(t.gross)} festgeschrieben` });
+  let finalNumber = '';
+  let totalGross = 0;
+  let invKind: InvoiceKind = 'invoice';
+  let projectId: string | null = null;
+  await sql.begin(async (tx) => {
+    const [locked] = await tx<{ status: string }[]>`select status from crm_invoices where id = ${id} for update`;
+    if (!locked) throw notFound('Rechnung nicht gefunden');
+    if (locked.status !== 'draft') throw badRequest('Die Rechnung ist bereits festgeschrieben.');
+    const l = await loadInvoice({ ...ctx, sql: tx as unknown as AppContext['sql'] }, id);
+    const issue = l.inv.invoice_date ?? today();
+    const due = l.inv.kind === 'credit' ? null : l.inv.due_date ?? dueDate(issue, s.dueDays);
+    const terms = l.inv.kind === 'credit' ? 'Der Betrag wird mit offenen Forderungen verrechnet oder erstattet.' : l.inv.payment_terms || await paymentTermsText(ctx, issue, due!);
+    // Prüfen mit Platzhalter-Nummer, damit bei Fehlern keine Nummer verbraucht wird
+    const probe = await toEInvoice(ctx, l, 'PRUEFUNG', issue, due, terms);
+    const problems = checkEInvoice(probe);
+    if (problems.length) throw Object.assign(badRequest(`Die Rechnung kann noch nicht festgeschrieben werden: ${problems.join('; ')}`), { details: { problems } });
+    const number = await nextNumber(tx, 'invoice', nums.invoice, async (x) => (await tx`select 1 from crm_invoices where number = ${x}`).length > 0, { customer: l.account.number });
+    const e = { ...probe, number };
+    const xml = l.inv.format === 'pdf' ? null : buildCii(e);
+    const pdf = await renderInvoicePdf(ctx, l, e, l.inv.format === 'zugferd' ? xml : null);
+    const base = `.aperio/invoices/${issue.slice(0, 4)}/${safeName(number)}`;
+    await storage.write(`${base}.pdf`, Readable.from(pdf));
+    if (xml) await storage.write(`${base}.xml`, Readable.from(Buffer.from(xml, 'utf8')));
+    const t = invoiceTotals(l.inv.positions, Number(l.inv.vat_rate), l.inv.tax_mode);
+    await tx`update crm_invoices set number = ${number}, status = 'open', invoice_date = ${issue}, due_date = ${due}, payment_terms = ${terms},
+      total_net = ${t.net}, total_tax = ${t.tax}, total_gross = ${t.gross}, prepaid = ${e.prepaid ?? 0},
+      pdf_path = ${`${base}.pdf`}, xml_path = ${xml ? `${base}.xml` : null}, finalized_at = now(), finalized_by = ${u.id}, updated_at = now() where id = ${id}`;
+    finalNumber = number;
+    totalGross = t.gross;
+    invKind = l.inv.kind;
+    projectId = l.inv.project_id;
+  });
+  await audit(sql, u, { action: 'crm.invoice.finalize', entityType: 'crm_invoice', entityId: id, projectId: projectId ?? undefined, summary: `${INVOICE_KIND[invKind]} ${finalNumber} über ${eur(totalGross)} festgeschrieben` });
   ctx.hub.publish('global', 'invoices.changed', { id });
-  return { number };
+  return { number: finalNumber };
 }
 
 /** Storno: Stornorechnung mit gleichen Positionen, Original wird „storniert“ */

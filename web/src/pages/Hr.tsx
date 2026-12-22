@@ -10,7 +10,7 @@ import { Avatar, Confirm, Empty, Field, Modal, Pill, SlideOver, Tabs, useAction,
 import { Icon } from '../components/Icon';
 import { UserPicker } from '../components/UserPicker';
 import { uploadForm } from '../modules/Pickers';
-import { useAdminSettings } from './Settings';
+import { useAdminSettings } from '../lib/hooks';
 
 type Tab = 'people' | 'skills' | 'jobs' | 'settings';
 const LEVEL = ['', 'Grundkenntnisse', 'selbstständig', 'erfahren', 'Experte / Ausbilder'];

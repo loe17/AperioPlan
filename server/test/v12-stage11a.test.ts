@@ -61,8 +61,11 @@ describe('App-Store', () => {
     expect(store.find((a: any) => a.id === 'umfrage-light')).toMatchObject({ source: 'plugin', installed: false, route: '/plugin/umfrage-light' });
     await admin.req('GET', '/api/plugin-data/umfrage-light/antworten', undefined, 403);
     await admin.post('/api/apps/umfrage-light/install', {});
-    const page = await env.app.inject({ method: 'GET', url: '/plugins/umfrage-light/index.html' });
+    const unauthPage = await env.app.inject({ method: 'GET', url: '/plugins/umfrage-light/index.html' });
+    expect(unauthPage.statusCode).toBe(401);
+    const page = await env.app.inject({ method: 'GET', url: '/plugins/umfrage-light/index.html', headers: { cookie: admin.cookie } });
     expect(page.statusCode).toBe(200);
+    expect(String(page.headers['content-security-policy'])).toContain('sandbox');
     const sdk = await env.app.inject({ method: 'GET', url: '/plugin-sdk.js' });
     expect(sdk.body).toContain('window.AperioPlan');
 

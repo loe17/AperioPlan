@@ -39,6 +39,20 @@ export function relDue(d: string | null | undefined): { text: string; tone: '' |
 
 export const isoDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+/** ISO-8601-Kalenderwoche (Montag = Wochenanfang) */
+export function isoWeek(d: Date): number {
+  return isoWeekUtc(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+}
+
+/** ISO-8601-Kalenderwoche für einen UTC-Mitternacht-Zeitstempel (ohne Sommerzeit-Sprünge) */
+export function isoWeekUtc(utcMs: number): number {
+  const t = new Date(utcMs);
+  const day = t.getUTCDay() || 7;
+  t.setUTCDate(t.getUTCDate() + 4 - day);
+  const y = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+  return Math.ceil(((t.getTime() - y.getTime()) / 86400000 + 1) / 7);
+}
+
 const COLORS = ['#4f46e5', '#0e9f6e', '#d97706', '#db2777', '#0891b2', '#7c3aed', '#dc2626', '#65a30d', '#2563eb', '#c2410c'];
 export function colorFor(id: string | null | undefined) {
   if (!id) return '#868e96';

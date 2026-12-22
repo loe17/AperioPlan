@@ -628,6 +628,10 @@ export default async function financeRoutes(app: FastifyInstance, ctx: AppContex
   }
   app.get('/finance/datev.zip', async (req, reply) => {
     const u = staff(req);
+    const fset = await ctx.settings.get('finance');
+    if (fset.managerIds?.length && u.role !== 'admin' && !fset.managerIds.includes(u.id)) {
+      throw forbidden('Nur freigegebene Buchhaltungsverantwortliche oder Administratoren dürfen den DATEV-Export ausführen.');
+    }
     const q = parse(z.object({ from: z.string().date(), to: z.string().date() }), req.query);
     const p = await fullExport(q.from, q.to);
     await sql`update crm_invoices set exported_at = now() where id = any(${p.outIds}) and exported_at is null`;

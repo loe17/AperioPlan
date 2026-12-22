@@ -13,8 +13,15 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [ticket, setTicket] = useState<string | null>(null);
   const [code, setCode] = useState('');
-  const [info, setInfo] = useState<{ company: string; version: string; ldapEnabled: boolean } | null>(null);
-  useEffect(() => { get('/public-info').then(setInfo).catch(() => {}); }, []);
+  const [info, setInfo] = useState<{ company: string; version: string; ldapEnabled: boolean; oidcEnabled?: boolean; oidcLabel?: string } | null>(null);
+  useEffect(() => {
+    get('/public-info').then(setInfo).catch(() => {});
+    const oidcErr = new URLSearchParams(location.search).get('oidc_error');
+    if (oidcErr) {
+      setError(oidcErr);
+      history.replaceState(null, '', location.pathname);
+    }
+  }, []);
 
   return (
     <div className="auth-wrap">
@@ -53,6 +60,11 @@ export function LoginPage() {
         {info?.ldapEnabled && <div className="hint" style={{ marginBottom: 12 }}>Sie können sich mit Ihren gewohnten Windows-/Firmen-Zugangsdaten anmelden.</div>}
         {error && <div className="error-text" style={{ marginBottom: 12 }}>{error}</div>}
         <button className="btn primary" style={{ width: '100%', justifyContent: 'center' }} disabled={busy || (ticket ? code.replace(/\s/g, '').length !== 6 : !username || !password)}>{ticket ? 'Bestätigen' : t('Anmelden')}</button>
+        {!ticket && info?.oidcEnabled && (
+          <a className="btn" href="/api/auth/oidc/start" style={{ width: '100%', justifyContent: 'center', marginTop: 10 }}>
+            {info.oidcLabel || 'Mit Firmenkonto (SSO) anmelden'}
+          </a>
+        )}
         {ticket && <button type="button" className="btn ghost" style={{ width: '100%', justifyContent: 'center', marginTop: 8 }} onClick={() => { setTicket(null); setCode(''); setError(''); }}>Zurück</button>}
         <div className="small muted" style={{ marginTop: 16, textAlign: 'center' }}>Version {info?.version}</div>
       </form>

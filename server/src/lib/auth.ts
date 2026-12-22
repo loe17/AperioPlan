@@ -30,6 +30,37 @@ export interface AuthUser {
   showLastSeen: boolean;
   /** Gast über Freigabelink: auf diese Projekte beschränkt */
   guestScope?: { projectId: string; areas: string[] };
+  /** Falls per eingeschränktem API-Schlüssel authentifiziert (leer = Vollzugriff) */
+  tokenScopes?: string[];
+}
+
+export const API_TOKEN_SCOPES = ['cad', 'pcb', 'remote-helper', 'read'] as const;
+export type ApiTokenScope = (typeof API_TOKEN_SCOPES)[number];
+
+/** Prüft, ob ein eingeschränkter API-Schlüssel (scopes nicht leer) auf Methode & API-Pfad zugreifen darf. */
+export function isTokenScopeAllowed(scopes: string[] | undefined, method: string, apiPath: string): boolean {
+  if (!scopes || scopes.length === 0) return true;
+  const m = method.toUpperCase();
+  if (apiPath === '/auth/me' || apiPath === '/settings/public' || apiPath === '/health') return m === 'GET';
+  for (const s of scopes) {
+    if (s === 'read') {
+      if ((m === 'GET' || m === 'HEAD') && !apiPath.startsWith('/settings') && !apiPath.startsWith('/backups') && !apiPath.startsWith('/me/tokens')) {
+        return true;
+      }
+    }
+    if (s === 'cad') {
+      if (apiPath === '/cad' || apiPath.startsWith('/cad/') || apiPath === '/view3d' || apiPath.startsWith('/view3d/')) return true;
+      if (m === 'GET' && (apiPath === '/projects' || /^\/projects\/[^/]+(\/files.*)?$/.test(apiPath))) return true;
+    }
+    if (s === 'pcb') {
+      if (apiPath === '/pcb' || apiPath.startsWith('/pcb/')) return true;
+      if (m === 'GET' && (apiPath === '/projects' || /^\/projects\/[^/]+(\/files.*)?$/.test(apiPath))) return true;
+    }
+    if (s === 'remote-helper') {
+      if (apiPath === '/ws' || apiPath.startsWith('/remote/')) return true;
+    }
+  }
+  return false;
 }
 
 export const SESSION_COOKIE = 'aperio_session';
@@ -82,10 +113,15 @@ export async function resolveUser(sql: Sql, req: FastifyRequest): Promise<AuthUs
   const header = req.headers.authorization;
   if (header?.startsWith('Bearer ')) {
     const hash = sha256(header.slice(7));
+    const [tok] = await sql<{ user_id: string; scopes: string[] | null }[]>`
+      select user_id, scopes from api_tokens
+      where token_hash = ${hash} and (expires_at is null or expires_at > now())`;
+    if (!tok) return null;
     const [u] = await sql<AuthUser[]>`select ${userSelect(sql)} from users
-      where active and deleted_at is null and id = (select user_id from api_tokens where token_hash = ${hash})`;
+      where active and deleted_at is null and id = ${tok.user_id}`;
     if (u) {
       await sql`update api_tokens set last_used_at = now() where token_hash = ${hash}`;
+      if (tok.scopes?.length) u.tokenScopes = tok.scopes;
       return u;
     }
     return null;
